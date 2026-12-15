@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 
-const server = spawn(process.execPath, ['server.js'], {
+const server = spawn(process.execPath, ['--env-file-if-exists=.env', 'server.js'], {
   stdio: 'inherit',
 })
 const vite = spawn(

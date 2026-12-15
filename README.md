@@ -45,6 +45,22 @@ Production use requires authenticated administration, a durable backend,
 secure account handling, live order history, persistent order storage and
 payment integration.
 
+## Payment providers
+
+Copy `.env.example` to `.env` and set server-side credentials. Supported
+providers are `manual`, `paystack`, and `flutterwave`. The frontend never
+receives provider secrets or card credentials.
+
+- `HAVEN_PAYMENT_PROVIDER` selects the provider.
+- `PAYSTACK_SECRET_KEY` enables Paystack card and bank methods.
+- `FLUTTERWAVE_SECRET_KEY` and `FLUTTERWAVE_WEBHOOK_HASH` enable Flutterwave.
+- `HAVEN_ADMIN_TOKEN` protects reconciliation and refund endpoints.
+- `HAVEN_PAYMENT_CALLBACK_URL` is the server callback base URL.
+- `HAVEN_FRONTEND_URL` is the frontend URL used after verified callbacks.
+
+Provider callbacks and webhooks are verified by the server. A browser success
+page only displays server-retrieved status; it never marks an order paid.
+
 ## Run locally
 
 ```bash

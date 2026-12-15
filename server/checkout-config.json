@@ -14,11 +14,25 @@
   "paymentMethods": [
     {
       "id": "pay_on_delivery",
-      "label": "Pay on delivery"
+      "label": "Pay on delivery",
+      "type": "cash"
     },
     {
       "id": "pay_on_pickup",
-      "label": "Pay on pickup"
+      "label": "Pay on pickup",
+      "type": "cash"
+    },
+    {
+      "id": "card",
+      "label": "Card",
+      "type": "provider",
+      "providerMethod": "card"
+    },
+    {
+      "id": "bank_transfer",
+      "label": "Bank transfer",
+      "type": "provider",
+      "providerMethod": "bank_transfer"
     }
   ]
 }

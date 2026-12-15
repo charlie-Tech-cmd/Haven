@@ -2,7 +2,11 @@ import express from 'express'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  createPaymentProvider,
+  getConfiguredProviderName,
+} from './server/payment-provider.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
@@ -14,6 +18,55 @@ const config = JSON.parse(
   readFileSync(join(root, 'server', 'checkout-config.json'), 'utf8'),
 )
 const orders = new Map()
+const paymentReferences = new Map()
+const paymentEvents = new Map()
+const idempotentOrders = new Map()
+const providerName = getConfiguredProviderName()
+const paymentProvider = createPaymentProvider(providerName)
+const frontendUrl = (process.env.HAVEN_FRONTEND_URL ?? 'http://localhost:5173')
+  .replace(/\/$/, '')
+const callbackBaseUrl =
+  (
+    process.env.HAVEN_PAYMENT_CALLBACK_URL ??
+    `http://localhost:${port}/api/payments/callback`
+  ).replace(/\/$/, '')
+
+function providerMethodsAvailable() {
+  return providerName !== 'manual' && paymentProvider.configured
+}
+
+function enabledPaymentMethods() {
+  return config.paymentMethods.filter((method) =>
+    method.type === 'cash'
+      ? true
+      : providerMethodsAvailable(),
+  )
+}
+
+app.post(
+  '/api/payments/webhook',
+  express.raw({ type: 'application/json', limit: '100kb' }),
+  (request, response) => {
+    try {
+      if (!paymentProvider.verifyWebhook(request.body, request.headers)) {
+        response.status(401).json({ error: 'Invalid webhook signature.' })
+        return
+      }
+      const event = paymentProvider.normalizeWebhook(
+        JSON.parse(request.body.toString('utf8')),
+      )
+      if (!event) {
+        response.status(200).json({ received: true })
+        return
+      }
+      processPaymentEvent(event)
+      response.status(200).json({ received: true })
+    } catch (error) {
+      console.error(error)
+      response.status(400).json({ error: 'Webhook could not be processed.' })
+    }
+  },
+)
 
 app.use(express.json({ limit: '100kb' }))
 
@@ -29,7 +82,12 @@ function publicConfig() {
     deliveryEnabled: config.deliveryEnabled,
     pickupEnabled: config.pickupEnabled,
     scheduledEnabled: config.scheduledEnabled,
-    paymentMethods: config.paymentMethods,
+    paymentMethods: enabledPaymentMethods().map((method) => ({
+      id: method.id,
+      label: method.label,
+      type: method.type,
+      providerMethod: method.providerMethod,
+    })),
   }
 }
 
@@ -214,12 +272,24 @@ function validateCustomer(customer, fulfillment) {
   ) {
     throw new ValidationError('Enter a valid contact number.')
   }
+  const method = enabledPaymentMethods().find(
+    (candidate) => candidate.id === customer.paymentMethod,
+  )
   if (
     customer.email &&
     (typeof customer.email !== 'string' ||
       !customer.email.includes('@'))
   ) {
     throw new ValidationError('Enter a valid email address.')
+  }
+  if (
+    method?.type === 'provider' &&
+    (typeof customer.email !== 'string' ||
+      !customer.email.includes('@'))
+  ) {
+    throw new ValidationError(
+      'A valid email address is required for provider payments.',
+    )
   }
   if (
     fulfillment.type === 'delivery' &&
@@ -234,12 +304,97 @@ function validateCustomer(customer, fulfillment) {
     throw new ValidationError('Order notes must be text.')
   }
   if (
-    !config.paymentMethods.some(
+    !enabledPaymentMethods().some(
       (method) => method.id === customer.paymentMethod,
     )
   ) {
     throw new ValidationError('Choose a valid payment method.')
   }
+}
+
+function getPaymentMethod(id) {
+  return enabledPaymentMethods().find((method) => method.id === id)
+}
+
+function processPaymentEvent(event) {
+  if (
+    !event ||
+    typeof event.reference !== 'string' ||
+    !Number.isInteger(event.amountKobo) ||
+    event.amountKobo < 0
+  ) {
+    throw new ValidationError('Payment event is invalid.')
+  }
+  if (paymentEvents.has(event.eventId)) {
+    return paymentEvents.get(event.eventId)
+  }
+  const order = paymentReferences.get(event.reference)
+  if (!order) {
+    throw new ValidationError('Payment reference is not recognized.')
+  }
+  if (event.currency !== 'NGN') {
+    throw new ValidationError('Payment currency is not NGN.')
+  }
+  if (event.amountKobo !== order.quote.totalKobo) {
+    throw new ValidationError('Payment amount does not match the order.')
+  }
+  if (event.status === 'paid') {
+    order.paymentStatus = 'paid'
+    order.status = 'confirmed'
+    order.payment.providerTransactionId = event.providerTransactionId
+    order.payment.verifiedAt = new Date().toISOString()
+  } else if (event.status === 'failed') {
+    order.paymentStatus = 'failed'
+  }
+  paymentEvents.set(event.eventId, order.orderId)
+  return order
+}
+
+async function reconcileOrder(orderId) {
+  const order = orders.get(orderId)
+  if (!order) {
+    throw new ValidationError('Order was not found.')
+  }
+  if (order.payment.provider !== providerName) {
+    throw new ValidationError('The order payment provider is not configured.')
+  }
+  const verification = await paymentProvider.verify({
+    reference: order.payment.reference,
+    providerTransactionId: order.payment.providerTransactionId,
+    amountKobo: order.quote.totalKobo,
+  })
+  if (verification.reference !== order.payment.reference) {
+    throw new ValidationError('The provider reference does not match.')
+  }
+  if (
+    verification.currency !== 'NGN' ||
+    verification.amountKobo !== order.quote.totalKobo
+  ) {
+    throw new ValidationError('The provider amount does not match.')
+  }
+  return processPaymentEvent({
+    eventId: `reconcile:${order.orderId}:${verification.providerTransactionId}:${verification.status}`,
+    reference: verification.reference,
+    providerTransactionId: verification.providerTransactionId,
+    amountKobo: verification.amountKobo,
+    currency: verification.currency,
+    status: verification.status,
+  })
+}
+
+function requireAdmin(request, response, next) {
+  const adminToken = process.env.HAVEN_ADMIN_TOKEN
+  if (!adminToken) {
+    response.status(503).json({
+      error: 'Administrative payment access is not configured.',
+    })
+    return
+  }
+  if (request.get('x-haven-admin-token') !== adminToken) {
+    response.status(401).json({ error: 'Administrative access denied.' })
+    return
+  }
+  next()
 }
 
 app.get('/api/checkout/config', (_request, response) => {
@@ -259,12 +414,32 @@ app.post('/api/checkout/quote', (request, response) => {
   }
 })
 
-app.post('/api/checkout/order', (request, response) => {
+app.post('/api/checkout/order', async (request, response) => {
   try {
     validateFulfillment(request.body.fulfillment)
     validateCustomer(request.body.customer, request.body.fulfillment)
     const quote = buildQuote(request.body)
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify(request.body))
+      .digest('hex')
+    const idempotencyKey = request.get('idempotency-key')
+    if (idempotencyKey && idempotentOrders.has(idempotencyKey)) {
+      const existing = idempotentOrders.get(idempotencyKey)
+      if (existing.requestHash !== requestHash) {
+        response.status(409).json({
+          error: 'This idempotency key was used for a different order.',
+        })
+        return
+      }
+      response.status(200).json({ order: existing.order })
+      return
+    }
+
     const orderId = `HAV-${randomUUID().slice(0, 8).toUpperCase()}`
+    const paymentMethod = getPaymentMethod(
+      request.body.customer.paymentMethod,
+    )
+    const reference = `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
     const order = {
       orderId,
       status: 'received',
@@ -279,8 +454,39 @@ app.post('/api/checkout/order', (request, response) => {
         paymentMethod: request.body.customer.paymentMethod,
       },
       fulfillment: request.body.fulfillment,
+      payment: {
+        provider: paymentMethod.type === 'provider' ? providerName : 'manual',
+        method: paymentMethod.id,
+        reference,
+        providerTransactionId: '',
+        authorizationUrl: '',
+        verifiedAt: null,
+      },
     }
+
+    if (paymentMethod.type === 'provider') {
+      const initialization = await paymentProvider.initialize({
+        amountKobo: quote.totalKobo,
+        email: request.body.customer.email,
+        reference,
+        callbackUrl: `${callbackBaseUrl}/${providerName}`,
+        providerMethod: paymentMethod.providerMethod,
+        customer: request.body.customer,
+      })
+      order.payment.reference = initialization.reference
+      order.payment.providerTransactionId =
+        initialization.providerTransactionId
+      order.payment.authorizationUrl = initialization.authorizationUrl
+    }
+
     orders.set(orderId, order)
+    paymentReferences.set(order.payment.reference, order)
+    if (idempotencyKey) {
+      idempotentOrders.set(idempotencyKey, {
+        requestHash,
+        order,
+      })
+    }
     response.status(201).json({ order })
   } catch (error) {
     if (error instanceof ValidationError) {
@@ -289,6 +495,146 @@ app.post('/api/checkout/order', (request, response) => {
     }
     console.error(error)
     response.status(500).json({ error: 'The order could not be submitted.' })
+  }
+})
+
+app.get('/api/payments/status/:orderId', (request, response) => {
+  const order = orders.get(request.params.orderId)
+  if (!order) {
+    response.status(404).json({ error: 'Order was not found.' })
+    return
+  }
+  response.json({
+    orderId: order.orderId,
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    refundStatus: order.payment.refundStatus ?? null,
+  })
+})
+
+app.get('/api/payments/callback/:provider', async (request, response) => {
+  try {
+    if (request.params.provider !== providerName) {
+      throw new ValidationError('The callback provider is not configured.')
+    }
+    const reference =
+      request.query.reference ??
+      request.query.tx_ref ??
+      request.query.txRef
+    const providerTransactionId =
+      request.query.transaction_id ??
+      request.query.transactionId ??
+      ''
+    const order = paymentReferences.get(String(reference))
+    if (!order) {
+      throw new ValidationError('Payment reference is not recognized.')
+    }
+    const verification = await paymentProvider.verify({
+      reference: String(reference),
+      providerTransactionId: String(providerTransactionId),
+      amountKobo: order.quote.totalKobo,
+    })
+    processPaymentEvent({
+      eventId: `callback:${order.orderId}:${verification.providerTransactionId}:${verification.status}`,
+      reference: verification.reference,
+      providerTransactionId: verification.providerTransactionId,
+      amountKobo: verification.amountKobo,
+      currency: verification.currency,
+      status: verification.status,
+    })
+    response.redirect(
+      `${frontendUrl}/checkout?payment=verified&order=${encodeURIComponent(order.orderId)}`,
+    )
+  } catch (error) {
+    console.error(error)
+    response.redirect(
+      `${frontendUrl}/checkout?payment=failed`,
+    )
+  }
+})
+
+app.post(
+  '/api/payments/reconcile/:orderId',
+  requireAdmin,
+  async (request, response) => {
+    try {
+      const order = await reconcileOrder(request.params.orderId)
+      response.json({
+        orderId: order.orderId,
+        paymentStatus: order.paymentStatus,
+        status: order.status,
+      })
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        response.status(400).json({ error: error.message })
+        return
+      }
+      console.error(error)
+      response.status(500).json({
+        error: 'The payment could not be reconciled.',
+      })
+    }
+  },
+)
+
+app.post('/api/payments/refund', requireAdmin, async (request, response) => {
+  try {
+    const order = orders.get(request.body.orderId)
+    if (!order) {
+      throw new ValidationError('Order was not found.')
+    }
+    if (order.paymentStatus !== 'paid') {
+      throw new ValidationError('Only a paid order can be refunded.')
+    }
+    const amountKobo =
+      request.body.amountKobo === undefined
+        ? order.quote.totalKobo
+        : request.body.amountKobo
+    if (
+      !Number.isInteger(amountKobo) ||
+      amountKobo < 1 ||
+      amountKobo > order.quote.totalKobo
+    ) {
+      throw new ValidationError('Refund amount is invalid.')
+    }
+    const refundKey = request.get('idempotency-key')
+    if (refundKey && order.payment.refunds?.[refundKey]) {
+      response.json({ refund: order.payment.refunds[refundKey] })
+      return
+    }
+    const result = await paymentProvider.refund({
+      providerTransactionId: order.payment.providerTransactionId,
+      amountKobo,
+      reason:
+        typeof request.body.reason === 'string'
+          ? request.body.reason
+          : 'Customer refund',
+    })
+    const refund = {
+      providerRefundId: result.providerRefundId,
+      amountKobo,
+      status: result.status,
+      requestedAt: new Date().toISOString(),
+    }
+    order.payment.refunds ??= {}
+    if (refundKey) order.payment.refunds[refundKey] = refund
+    order.payment.refundStatus = result.status
+    if (result.status === 'refunded') {
+      order.paymentStatus =
+        amountKobo === order.quote.totalKobo
+          ? 'refunded'
+          : 'partially_refunded'
+    } else {
+      order.paymentStatus = 'refund_pending'
+    }
+    response.status(201).json({ refund })
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      response.status(400).json({ error: error.message })
+      return
+    }
+    console.error(error)
+    response.status(500).json({ error: 'The refund could not be submitted.' })
   }
 })
 

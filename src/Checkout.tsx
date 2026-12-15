@@ -7,7 +7,12 @@ type CheckoutConfig = {
   deliveryEnabled: boolean
   pickupEnabled: boolean
   scheduledEnabled: boolean
-  paymentMethods: Array<{ id: string; label: string }>
+  paymentMethods: Array<{
+    id: string
+    label: string
+    type: 'cash' | 'provider'
+    providerMethod?: string
+  }>
 }
 
 type QuoteLine = {
@@ -34,6 +39,10 @@ type OrderResult = {
   status: string
   paymentStatus: string
   quote: CheckoutQuote
+  payment: {
+    reference: string
+    authorizationUrl: string
+  }
 }
 
 function formatNaira(priceKobo: number) {
@@ -74,6 +83,14 @@ export function CheckoutPage({
   const [submitting, setSubmitting] = useState(false)
   const [orderError, setOrderError] = useState('')
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null)
+  const [serverStatus, setServerStatus] = useState<{
+    orderId: string
+    status: string
+    paymentStatus: string
+  } | null>(null)
+  const [idempotencyKey] = useState(() => crypto.randomUUID())
+  const paymentQueryFailed =
+    new URLSearchParams(window.location.search).get('payment') === 'failed'
 
   const requestItems = useMemo(
     () =>
@@ -109,6 +126,36 @@ export function CheckoutPage({
           error instanceof Error
             ? error.message
             : 'Checkout settings could not be loaded.',
+        )
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const orderId = params.get('order')
+    if (!orderId || params.get('payment') !== 'verified') return
+    const controller = new AbortController()
+    fetch(`/api/payments/status/${encodeURIComponent(orderId)}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error('Payment status could not be verified.')
+        }
+        return (await response.json()) as {
+          orderId: string
+          status: string
+          paymentStatus: string
+        }
+      })
+      .then(setServerStatus)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setOrderError(
+          error instanceof Error
+            ? error.message
+            : 'Payment status could not be verified.',
         )
       })
     return () => controller.abort()
@@ -166,7 +213,10 @@ export function CheckoutPage({
     try {
       const response = await fetch('/api/checkout/order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
         body: JSON.stringify({
           items: requestItems,
           fulfillment: {
@@ -190,6 +240,10 @@ export function CheckoutPage({
       }
       if (!response.ok || !result.order) {
         throw new Error(result.error ?? 'The order could not be submitted.')
+      }
+      if (result.order.payment.authorizationUrl) {
+        window.location.assign(result.order.payment.authorizationUrl)
+        return
       }
       setOrderResult(result.order)
       onClear()
@@ -227,6 +281,33 @@ export function CheckoutPage({
           <span>Final total</span>
           <strong>{formatNaira(orderResult.quote.totalKobo)}</strong>
         </div>
+      </section>
+    )
+  }
+
+  if (serverStatus) {
+    return (
+      <section className="order-confirmation">
+        <span className="section-kicker">Server payment status</span>
+        <h1>{serverStatus.paymentStatus === 'paid' ? 'Payment verified.' : 'Payment pending.'}</h1>
+        <p>
+          Order <strong>{serverStatus.orderId}</strong> is{' '}
+          <strong>{serverStatus.paymentStatus}</strong>. This status was
+          retrieved from the Haven server, not from a success page.
+        </p>
+      </section>
+    )
+  }
+
+  if (paymentQueryFailed) {
+    return (
+      <section className="order-confirmation">
+        <span className="section-kicker">Payment not verified</span>
+        <h1>We could not verify this payment.</h1>
+        <p>
+          The Haven server did not confirm payment. Check the order status
+          before attempting another payment.
+        </p>
       </section>
     )
   }
