@@ -58,11 +58,13 @@ export function CheckoutPage({
   menuItems,
   customer,
   onClear,
+  onOrderCreated,
 }: {
   cart: CartEntry[]
   menuItems: MenuItem[]
   customer: CustomerProfile
   onClear: () => void
+  onOrderCreated: (order: OrderResult) => void
 }) {
   const [config, setConfig] = useState<CheckoutConfig | null>(null)
   const [configError, setConfigError] = useState('')
@@ -241,6 +243,7 @@ export function CheckoutPage({
       if (!response.ok || !result.order) {
         throw new Error(result.error ?? 'The order could not be submitted.')
       }
+      onOrderCreated(result.order)
       if (result.order.payment.authorizationUrl) {
         window.location.assign(result.order.payment.authorizationUrl)
         return

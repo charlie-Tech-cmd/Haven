@@ -7,6 +7,12 @@ import {
   createPaymentProvider,
   getConfiguredProviderName,
 } from './server/payment-provider.js'
+import {
+  createOrderLifecycle,
+  publicOrderStatus,
+  transitionOrder,
+} from './server/order-lifecycle.js'
+import { createNotificationProvider } from './server/notification-provider.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
@@ -23,6 +29,7 @@ const paymentEvents = new Map()
 const idempotentOrders = new Map()
 const providerName = getConfiguredProviderName()
 const paymentProvider = createPaymentProvider(providerName)
+const notificationProvider = createNotificationProvider()
 const frontendUrl = (process.env.HAVEN_FRONTEND_URL ?? 'http://localhost:5173')
   .replace(/\/$/, '')
 const callbackBaseUrl =
@@ -30,6 +37,9 @@ const callbackBaseUrl =
     process.env.HAVEN_PAYMENT_CALLBACK_URL ??
     `http://localhost:${port}/api/payments/callback`
   ).replace(/\/$/, '')
+const riderTrackingUrl = process.env.HAVEN_RIDER_TRACKING_URL
+  ? process.env.HAVEN_RIDER_TRACKING_URL.replace(/\/$/, '')
+  : ''
 
 function providerMethodsAvailable() {
   return providerName !== 'manual' && paymentProvider.configured
@@ -41,6 +51,27 @@ function enabledPaymentMethods() {
       ? true
       : providerMethodsAvailable(),
   )
+}
+
+function queueOrderNotification(order, status) {
+  if (!notificationProvider.configured || !order.customer.email) return
+  void notificationProvider
+    .send({
+      to: order.customer.email,
+      subject: `Haven order ${order.orderId}: ${status}`,
+      text:
+        `Your Haven order ${order.orderId} is now ${status}. ` +
+        'Visit Haven to check the latest live status.',
+    })
+    .catch((error) => {
+      console.error('Haven notification failed:', error)
+    })
+}
+
+function setOrderStatus(order, status, reason = '', actor = 'system') {
+  transitionOrder(order, status, reason, actor)
+  queueOrderNotification(order, status)
+  return order
 }
 
 app.post(
@@ -71,9 +102,10 @@ app.post(
 app.use(express.json({ limit: '100kb' }))
 
 class ValidationError extends Error {
-  constructor(message) {
+  constructor(message, code = 'validation') {
     super(message)
     this.name = 'ValidationError'
+    this.code = code
   }
 }
 
@@ -144,7 +176,10 @@ function validateItems(items) {
       throw new ValidationError('A basket item is no longer on the menu.')
     }
     if (!item.available) {
-      throw new ValidationError(`${item.name} is currently unavailable.`)
+      throw new ValidationError(
+        `${item.name} is currently unavailable.`,
+        'unavailable_item',
+      )
     }
     if (!Array.isArray(entry.extras)) {
       throw new ValidationError('A basket item has invalid extras.')
@@ -326,7 +361,7 @@ function processPaymentEvent(event) {
     throw new ValidationError('Payment event is invalid.')
   }
   if (paymentEvents.has(event.eventId)) {
-    return paymentEvents.get(event.eventId)
+    return orders.get(paymentEvents.get(event.eventId))
   }
   const order = paymentReferences.get(event.reference)
   if (!order) {
@@ -340,11 +375,16 @@ function processPaymentEvent(event) {
   }
   if (event.status === 'paid') {
     order.paymentStatus = 'paid'
-    order.status = 'confirmed'
     order.payment.providerTransactionId = event.providerTransactionId
     order.payment.verifiedAt = new Date().toISOString()
+    if (order.status === 'order_placed') {
+      setOrderStatus(order, 'payment_confirmed', 'Provider payment verified')
+    }
   } else if (event.status === 'failed') {
     order.paymentStatus = 'failed'
+    if (order.status === 'order_placed') {
+      setOrderStatus(order, 'payment_failed', 'Provider payment failed')
+    }
   }
   paymentEvents.set(event.eventId, order.orderId)
   return order
@@ -406,7 +446,9 @@ app.post('/api/checkout/quote', (request, response) => {
     response.json({ quote: buildQuote(request.body) })
   } catch (error) {
     if (error instanceof ValidationError) {
-      response.status(400).json({ error: error.message })
+      response
+        .status(error.code === 'unavailable_item' ? 409 : 400)
+        .json({ error: error.message, code: error.code })
       return
     }
     console.error(error)
@@ -442,7 +484,6 @@ app.post('/api/checkout/order', async (request, response) => {
     const reference = `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
     const order = {
       orderId,
-      status: 'received',
       paymentStatus: 'pending',
       quote,
       customer: {
@@ -462,7 +503,13 @@ app.post('/api/checkout/order', async (request, response) => {
         authorizationUrl: '',
         verifiedAt: null,
       },
+      riderTrackingUrl: riderTrackingUrl
+        ? riderTrackingUrl.includes('{orderId}')
+          ? riderTrackingUrl.replace('{orderId}', orderId)
+          : `${riderTrackingUrl}?order=${encodeURIComponent(orderId)}`
+        : null,
     }
+    createOrderLifecycle(order)
 
     if (paymentMethod.type === 'provider') {
       const initialization = await paymentProvider.initialize({
@@ -490,7 +537,9 @@ app.post('/api/checkout/order', async (request, response) => {
     response.status(201).json({ order })
   } catch (error) {
     if (error instanceof ValidationError) {
-      response.status(400).json({ error: error.message })
+      response
+        .status(error.code === 'unavailable_item' ? 409 : 400)
+        .json({ error: error.message, code: error.code })
       return
     }
     console.error(error)
@@ -511,6 +560,58 @@ app.get('/api/payments/status/:orderId', (request, response) => {
     refundStatus: order.payment.refundStatus ?? null,
   })
 })
+
+app.get('/api/orders/:orderId', (request, response) => {
+    const order = orders.get(request.params.orderId)
+    if (!order) {
+      response.status(404).json({ error: 'Order was not found.' })
+      return
+    }
+    response.json(publicOrderStatus(order))
+})
+
+app.post(
+    '/api/orders/:orderId/status',
+    requireAdmin,
+    (request, response) => {
+      try {
+        const order = orders.get(request.params.orderId)
+        if (!order) {
+          throw new ValidationError('Order was not found.')
+        }
+        const allowedStatuses = [
+          'accepted',
+          'preparing',
+          'ready',
+          'out_for_delivery',
+          'delivered',
+          'ready_for_pickup',
+          'collected',
+          'cancelled',
+          'rejected',
+        ]
+        if (!allowedStatuses.includes(request.body.status)) {
+          throw new ValidationError('This order status is not allowed.')
+        }
+        setOrderStatus(
+          order,
+          request.body.status,
+          typeof request.body.reason === 'string'
+            ? request.body.reason
+            : '',
+          'admin',
+        )
+        response.json(publicOrderStatus(order))
+      } catch (error) {
+        if (error instanceof ValidationError) {
+          response.status(400).json({ error: error.message })
+          return
+        }
+        console.error(error)
+        response.status(409).json({ error: error.message })
+      }
+    },
+)
 
 app.get('/api/payments/callback/:provider', async (request, response) => {
   try {
@@ -624,7 +725,16 @@ app.post('/api/payments/refund', requireAdmin, async (request, response) => {
         amountKobo === order.quote.totalKobo
           ? 'refunded'
           : 'partially_refunded'
+      setOrderStatus(
+        order,
+        amountKobo === order.quote.totalKobo
+          ? 'refunded'
+          : 'partially_refunded',
+        'Provider refund completed',
+        'admin',
+      )
     } else {
+      setOrderStatus(order, 'refund_pending', 'Refund requested', 'admin')
       order.paymentStatus = 'refund_pending'
     }
     response.status(201).json({ refund })

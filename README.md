@@ -23,6 +23,10 @@ This build includes:
 - Interactive order basket
 - Server-validated checkout with delivery, pickup, scheduling, customizations,
   extras, discounts, fees and authoritative kobo totals
+- Validated order lifecycle for delivery and pickup, explicit failure,
+  cancellation, rejection and refund states
+- Live server order tracking with optional real rider tracking
+- Configured email notifications for order status updates
 - Guest-friendly menu search and filters for price, category, availability,
   dietary information and popularity
 - Food detail pages with portions, ingredients, allergens, preparation estimates,
@@ -55,6 +59,10 @@ receives provider secrets or card credentials.
 - `PAYSTACK_SECRET_KEY` enables Paystack card and bank methods.
 - `FLUTTERWAVE_SECRET_KEY` and `FLUTTERWAVE_WEBHOOK_HASH` enable Flutterwave.
 - `HAVEN_ADMIN_TOKEN` protects reconciliation and refund endpoints.
+- `HAVEN_NOTIFICATION_PROVIDER=resend` enables status email notifications.
+- `RESEND_API_KEY` and `HAVEN_NOTIFICATION_FROM` configure Resend.
+- `HAVEN_RIDER_TRACKING_URL` exposes live tracking only when a real
+  tracking integration is configured.
 - `HAVEN_PAYMENT_CALLBACK_URL` is the server callback base URL.
 - `HAVEN_FRONTEND_URL` is the frontend URL used after verified callbacks.
 

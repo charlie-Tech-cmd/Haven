@@ -916,7 +916,20 @@ function FAQPage() {
 
 function TrackingPage() {
   const [reference, setReference] = useState('')
-  const [submitted, setSubmitted] = useState(false)
+  const [status, setStatus] = useState<{
+    orderId: string
+    statusLabel: string
+    paymentStatus: string
+    fulfillmentType: string
+    statusHistory: Array<{
+      status: string
+      reason: string
+      occurredAt: string
+    }>
+    riderTrackingUrl: string | null
+  } | null>(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
   return (
     <>
       <PageHero
@@ -926,9 +939,48 @@ function TrackingPage() {
       />
       <section className="form-section">
         <form
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault()
-            setSubmitted(true)
+            setLoading(true)
+            setError('')
+            setStatus(null)
+            try {
+              const response = await fetch(
+                `/api/orders/${encodeURIComponent(reference.trim())}`,
+              )
+              const result = (await response.json()) as {
+                error?: string
+                orderId?: string
+                statusLabel?: string
+                paymentStatus?: string
+                fulfillmentType?: string
+                statusHistory?: Array<{
+                  status: string
+                  reason: string
+                  occurredAt: string
+                }>
+                riderTrackingUrl?: string | null
+              }
+              if (!response.ok || !result.orderId) {
+                throw new Error(result.error ?? 'Order status was not found.')
+              }
+              setStatus({
+                orderId: result.orderId,
+                statusLabel: result.statusLabel ?? result.orderId,
+                paymentStatus: result.paymentStatus ?? 'pending',
+                fulfillmentType: result.fulfillmentType ?? 'pickup',
+                statusHistory: result.statusHistory ?? [],
+                riderTrackingUrl: result.riderTrackingUrl ?? null,
+              })
+            } catch (requestError: unknown) {
+              setError(
+                requestError instanceof Error
+                  ? requestError.message
+                  : 'Order status could not be loaded.',
+              )
+            } finally {
+              setLoading(false)
+            }
           }}
         >
           <label htmlFor="order-reference">Order reference</label>
@@ -939,15 +991,39 @@ function TrackingPage() {
             placeholder="e.g. HAV-000001"
             required
           />
-          <button className="primary-button" type="submit">
-            Check order
+          <button className="primary-button" type="submit" disabled={loading}>
+            {loading ? 'Checking…' : 'Check order'}
           </button>
         </form>
-        {submitted && (
-          <p className="form-result" role="status">
-            No live order was found for “{reference}” in this frontend concept.
-            Live status requires a connected ordering service.
-          </p>
+        {error && <p className="form-result" role="alert">{error}</p>}
+        {status && (
+          <div className="tracking-result" role="status">
+            <span className="section-kicker">Live Haven status</span>
+            <h2>{status.statusLabel}</h2>
+            <p>
+              Payment: <strong>{status.paymentStatus}</strong> ·{' '}
+              {status.fulfillmentType === 'delivery' ? 'Delivery' : 'Pickup'}
+            </p>
+            <ol>
+              {status.statusHistory.map((entry) => (
+                <li key={`${entry.status}-${entry.occurredAt}`}>
+                  <strong>{entry.status.replaceAll('_', ' ')}</strong>
+                  {entry.reason && <span>{entry.reason}</span>}
+                  <small>{new Date(entry.occurredAt).toLocaleString()}</small>
+                </li>
+              ))}
+            </ol>
+            {status.riderTrackingUrl && (
+              <a
+                className="primary-button"
+                href={status.riderTrackingUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open live rider tracking
+              </a>
+            )}
+          </div>
         )}
       </section>
     </>
@@ -970,9 +1046,50 @@ function AccountPage({
     favoriteMealIds: readStored(favoritesKey, customer.favoriteMealIds),
   }))
   const [notice, setNotice] = useState('')
+  const [orderStatuses, setOrderStatuses] = useState<
+    Record<string, { statusLabel: string; paymentStatus: string }>
+  >({})
   const favoriteMeals = menuItems.filter((item) =>
     draft.favoriteMealIds.includes(item.id),
   )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all(
+      draft.previousOrders.map(async (order) => {
+        const response = await fetch(
+          `/api/orders/${encodeURIComponent(order.id)}`,
+          { signal: controller.signal },
+        )
+        if (!response.ok) return null
+        const result = (await response.json()) as {
+          orderId: string
+          statusLabel: string
+          paymentStatus: string
+        }
+        return result
+      }),
+    )
+      .then((results) => {
+        const nextStatuses: Record<
+          string,
+          { statusLabel: string; paymentStatus: string }
+        > = {}
+        results.forEach((result) => {
+          if (result) {
+            nextStatuses[result.orderId] = {
+              statusLabel: result.statusLabel,
+              paymentStatus: result.paymentStatus,
+            }
+          }
+        })
+        setOrderStatuses(nextStatuses)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      })
+    return () => controller.abort()
+  }, [draft.previousOrders])
 
   function toggleFavorite(id: number) {
     setDraft((current) => ({
@@ -1153,6 +1270,12 @@ function AccountPage({
             draft.previousOrders.map((order) => (
               <div key={order.id}>
                 <span>{order.id}</span>
+                {orderStatuses[order.id] && (
+                  <small>
+                    {orderStatuses[order.id].statusLabel} ·{' '}
+                    {orderStatuses[order.id].paymentStatus}
+                  </small>
+                )}
                 <button type="button" onClick={() => onReorder(order.itemIds)}>
                   Reorder
                 </button>
@@ -2315,6 +2438,27 @@ function AppShell() {
                 menuItems={menuItems}
                 customer={customer}
                 onClear={() => setCart([])}
+                onOrderCreated={(order) => {
+                  if (
+                    customer.previousOrders.some(
+                      (previous) => previous.id === order.orderId,
+                    )
+                  ) {
+                    return
+                  }
+                  const nextCustomer: CustomerProfile = {
+                    ...customer,
+                    previousOrders: [
+                      ...customer.previousOrders,
+                      {
+                        id: order.orderId,
+                        itemIds: order.quote.items.map((item) => item.itemId),
+                      },
+                    ],
+                  }
+                  setCustomer(nextCustomer)
+                  writeStored(customerKey, nextCustomer)
+                }}
               />
             }
           />
