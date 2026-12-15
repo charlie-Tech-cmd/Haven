@@ -23,123 +23,28 @@ import {
   settingsKey,
   writeStored,
 } from './content'
+import type {
+  CustomerProfile,
+  HavenMoment,
+  MenuItem,
+} from './experience'
+import {
+  customerKey,
+  defaultCustomerProfile,
+  defaultMenuItems,
+  defaultMoments,
+  favoritesKey,
+  menuKey,
+  momentsKey,
+} from './experience'
 import './App.css'
-
-type MenuItem = {
-  id: number
-  slug: string
-  name: string
-  description: string
-  category: string
-  price: number
-  availability: string
-  image: string
-  featured?: boolean
-}
 
 type CartEntry = {
   id: number
   quantity: number
 }
 
-const menuItems: MenuItem[] = [
-  {
-    id: 1,
-    slug: 'smoky-party-jollof',
-    name: 'Smoky party jollof',
-    description:
-      'Long-grain rice, rich pepper sauce, herbs and your choice of protein.',
-    category: 'Rice',
-    price: 4800,
-    availability: 'Available',
-    image:
-      'https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=1000&q=85',
-    featured: true,
-  },
-  {
-    id: 2,
-    slug: 'sunday-rice-table',
-    name: 'Sunday rice table',
-    description:
-      'Jollof, fried rice, plantain, salad and grilled chicken for sharing.',
-    category: 'Rice',
-    price: 12500,
-    availability: 'Available',
-    image:
-      'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=1000&q=85',
-    featured: true,
-  },
-  {
-    id: 3,
-    slug: 'egusi-pounded-yam',
-    name: 'Egusi & pounded yam',
-    description:
-      'A comforting bowl of egusi, tender meat and smooth pounded yam.',
-    category: 'Soups',
-    price: 6200,
-    availability: 'Available',
-    image:
-      'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=1000&q=85',
-    featured: true,
-  },
-  {
-    id: 4,
-    slug: 'office-lunch-box',
-    name: 'Office lunch box',
-    description:
-      'A balanced rice meal, grilled protein and a fresh seasonal side.',
-    category: 'Popular',
-    price: 5400,
-    availability: 'Available',
-    image:
-      'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=1000&q=85',
-  },
-  {
-    id: 5,
-    slug: 'celebration-small-chops',
-    name: 'Celebration small chops',
-    description:
-      'A colourful selection of puff-puff, samosas and spring rolls.',
-    category: 'Small chops',
-    price: 8500,
-    availability: 'Available',
-    image:
-      'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=1000&q=85',
-  },
-  {
-    id: 6,
-    slug: 'chocolate-celebration-slice',
-    name: 'Chocolate celebration slice',
-    description:
-      'Deep chocolate sponge with silky ganache and a warm vanilla finish.',
-    category: 'Desserts',
-    price: 3900,
-    availability: 'Available',
-    image:
-      'https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=1000&q=85',
-  },
-]
-
 const currentYear = new Date().getFullYear()
-
-const moments = [
-  {
-    title: 'Family table',
-    description: 'Generous plates made for everyone to gather around.',
-  },
-  {
-    title: 'Quick lunch',
-    description: 'Comforting, well-balanced meals that keep your day moving.',
-  },
-  {
-    title: 'A celebration',
-    description: 'Colourful trays and familiar favourites for memorable occasions.',
-  },
-  {
-    title: 'A thoughtful gift',
-    description: 'A delicious way to send care, comfort and joy.',
-  },
-]
 
 const faqItems = [
   {
@@ -164,12 +69,12 @@ const faqItems = [
   },
 ]
 
-function formatNaira(amount: number) {
+function formatNaira(priceKobo: number) {
   return new Intl.NumberFormat('en-NG', {
     style: 'currency',
     currency: 'NGN',
     maximumFractionDigits: 0,
-  }).format(amount)
+  }).format(priceKobo / 100)
 }
 
 function ScrollToTop() {
@@ -286,10 +191,14 @@ function PageHero({
 function Home({
   brand,
   settings,
+  menuItems,
+  moments,
   onAdd,
 }: {
   brand: BrandContent
   settings: AdminSettings
+  menuItems: MenuItem[]
+  moments: HavenMoment[]
   onAdd: (id: number) => void
 }) {
   const featured = menuItems.filter((item) => item.featured)
@@ -344,15 +253,19 @@ function Home({
                 <img src={item.image} alt={item.name} />
               </Link>
               <div>
-                <span className="availability">{item.availability}</span>
+                <span className="availability">{item.available ? 'Available' : 'Unavailable'}</span>
                 <h3>
                   <Link to={`/menu/${item.slug}`}>{item.name}</Link>
                 </h3>
                 <p>{item.description}</p>
                 <div className="meal-card-footer">
-                  <strong>{formatNaira(item.price)}</strong>
-                  <button type="button" onClick={() => onAdd(item.id)}>
-                    Add +
+                  <strong>{formatNaira(item.priceKobo)}</strong>
+                  <button
+                    type="button"
+                    disabled={!item.available}
+                    onClick={() => onAdd(item.id)}
+                  >
+                    {item.available ? 'Add +' : 'Unavailable'}
                   </button>
                 </div>
               </div>
@@ -394,7 +307,7 @@ function Home({
           </p>
         </div>
         <div className="moments-grid">
-          {moments.map((moment, index) => (
+          {moments.filter((moment) => moment.active).map((moment, index) => (
             <Link className="moment-card" to="/moments" key={moment.title}>
               <span>0{index + 1}</span>
               <strong>{moment.title}</strong>
@@ -484,7 +397,7 @@ function Home({
               <img src={item.image} alt="" />
               <span>
                 <strong>{item.name}</strong>
-                <small>{formatNaira(item.price)}</small>
+                <small>{formatNaira(item.priceKobo)}</small>
               </span>
             </Link>
           ))}
@@ -513,15 +426,57 @@ function Home({
 
 function MenuPage({
   settings,
+  menuItems,
   onAdd,
 }: {
   settings: AdminSettings
+  menuItems: MenuItem[]
   onAdd: (id: number) => void
 }) {
   const [category, setCategory] = useState('All')
-  const visible = category === 'All'
-    ? menuItems
-    : menuItems.filter((item) => item.category === category)
+  const [search, setSearch] = useState('')
+  const [maxPrice, setMaxPrice] = useState(15000)
+  const [availability, setAvailability] = useState('All')
+  const [dietary, setDietary] = useState('All')
+  const [sort, setSort] = useState('Popular')
+  const [favorites, setFavorites] = useState<number[]>(() =>
+    readStored(favoritesKey, []),
+  )
+  const visible = useMemo(() => {
+    const result = menuItems.filter((item) => {
+      const matchesSearch = `${item.name} ${item.description}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
+      const matchesCategory =
+        category === 'All' || item.category === category
+      const matchesPrice = item.priceKobo <= maxPrice * 100
+      const matchesAvailability =
+        availability === 'All' ||
+        (availability === 'Available' ? item.available : !item.available)
+      const matchesDietary =
+        dietary === 'All' || item.dietary.includes(dietary)
+      return (
+        matchesSearch &&
+        matchesCategory &&
+        matchesPrice &&
+        matchesAvailability &&
+        matchesDietary
+      )
+    })
+    return sort === 'Popular'
+      ? result.sort((a, b) => b.popularity - a.popularity)
+      : result.sort((a, b) => a.priceKobo - b.priceKobo)
+  }, [availability, category, dietary, maxPrice, menuItems, search, sort])
+
+  function toggleFavorite(id: number) {
+    setFavorites((current) => {
+      const next = current.includes(id)
+        ? current.filter((itemId) => itemId !== id)
+        : [...current, id]
+      writeStored(favoritesKey, next)
+      return next
+    })
+  }
   return (
     <>
       <PageHero
@@ -530,6 +485,58 @@ function MenuPage({
         description="Familiar favourites and thoughtful plates, prepared fresh for your next moment."
       />
       <section className="content-section">
+        <div className="menu-filter-panel">
+          <label>
+            Search
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search meals or descriptions"
+            />
+          </label>
+          <label>
+            Maximum price
+            <input
+              type="range"
+              min="2000"
+              max="15000"
+              step="500"
+              value={maxPrice}
+              onChange={(event) => setMaxPrice(Number(event.target.value))}
+            />
+            <span>{formatNaira(maxPrice * 100)}</span>
+          </label>
+          <label>
+            Availability
+            <select
+              value={availability}
+              onChange={(event) => setAvailability(event.target.value)}
+            >
+              <option>All</option>
+              <option>Available</option>
+              <option>Unavailable</option>
+            </select>
+          </label>
+          <label>
+            Dietary
+            <select
+              value={dietary}
+              onChange={(event) => setDietary(event.target.value)}
+            >
+              <option>All</option>
+              {Array.from(new Set(menuItems.flatMap((item) => item.dietary))).map(
+                (value) => <option key={value}>{value}</option>,
+              )}
+            </select>
+          </label>
+          <label>
+            Sort
+            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option>Popular</option>
+              <option>Price</option>
+            </select>
+          </label>
+        </div>
         <div className="category-tabs">
           {['All', ...settings.categories].map((item) => (
             <button
@@ -549,15 +556,31 @@ function MenuPage({
                 <img src={item.image} alt={item.name} />
               </Link>
               <div>
-                <span className="availability">{item.availability}</span>
+                <span className="availability">{item.available ? 'Available' : 'Unavailable'}</span>
+                <button
+                  className="favorite-toggle"
+                  type="button"
+                  onClick={() => toggleFavorite(item.id)}
+                  aria-label={
+                    favorites.includes(item.id)
+                      ? `Remove ${item.name} from favorites`
+                      : `Add ${item.name} to favorites`
+                  }
+                >
+                  {favorites.includes(item.id) ? '♥' : '♡'}
+                </button>
                 <h3>
                   <Link to={`/menu/${item.slug}`}>{item.name}</Link>
                 </h3>
                 <p>{item.description}</p>
                 <div className="meal-card-footer">
-                  <strong>{formatNaira(item.price)}</strong>
-                  <button type="button" onClick={() => onAdd(item.id)}>
-                    Add +
+                  <strong>{formatNaira(item.priceKobo)}</strong>
+                  <button
+                    type="button"
+                    disabled={!item.available}
+                    onClick={() => onAdd(item.id)}
+                  >
+                    {item.available ? 'Add +' : 'Unavailable'}
                   </button>
                 </div>
               </div>
@@ -569,30 +592,111 @@ function MenuPage({
   )
 }
 
-function FoodDetail({ onAdd }: { onAdd: (id: number) => void }) {
+function FoodDetail({
+  menuItems,
+  onAdd,
+}: {
+  menuItems: MenuItem[]
+  onAdd: (id: number) => void
+}) {
   const { slug } = useParams()
   const item = menuItems.find((meal) => meal.slug === slug)
+  const [favorites, setFavorites] = useState<number[]>(() =>
+    readStored(favoritesKey, []),
+  )
   if (!item) {
     return <PageHero kicker="Menu" title="Meal not found" description="This meal is not on the current menu." />
   }
+  const selectedItem = item
+  const suggested = menuItems.filter((meal) =>
+    selectedItem.suggestedItemIds.includes(meal.id),
+  )
+  function toggleFavorite() {
+    setFavorites((current) => {
+      const next = current.includes(selectedItem.id)
+        ? current.filter((id) => id !== selectedItem.id)
+        : [...current, selectedItem.id]
+      writeStored(favoritesKey, next)
+      return next
+    })
+  }
   return (
-    <section className="detail-section">
-      <div>
-        <img src={item.image} alt={item.name} />
-      </div>
-      <div>
-        <span className="section-kicker">{item.category}</span>
-        <h1>{item.name}</h1>
-        <p>{item.description}</p>
-        <div className="detail-meta">
-          <strong>{formatNaira(item.price)}</strong>
-          <span>{item.availability}</span>
+    <>
+      <section className="detail-section">
+        <div>
+          <img src={item.image} alt={item.name} />
         </div>
-        <button className="primary-button" type="button" onClick={() => onAdd(item.id)}>
-          Add to order +
-        </button>
-      </div>
-    </section>
+        <div>
+          <span className="section-kicker">{item.category}</span>
+          <h1>{item.name}</h1>
+          <p>{item.description}</p>
+          <div className="detail-meta">
+            <strong>{formatNaira(item.priceKobo)}</strong>
+            <span>{item.available ? 'Available' : 'Unavailable'}</span>
+          </div>
+          <div className="detail-facts">
+            <div><strong>Portion</strong><span>{item.portion}</span></div>
+            <div>
+              <strong>Preparation</strong>
+              <span>{item.preparationMinutes ? `${item.preparationMinutes} minutes` : 'Ask Haven'}</span>
+            </div>
+            <div>
+              <strong>Dietary</strong>
+              <span>{item.dietary.join(', ') || 'Not specified'}</span>
+            </div>
+          </div>
+          <div className="detail-actions">
+            <button
+              className="primary-button"
+              type="button"
+              disabled={!item.available}
+              onClick={() => onAdd(item.id)}
+            >
+              {item.available ? 'Add to order +' : 'Unavailable'}
+            </button>
+            <button type="button" onClick={toggleFavorite}>
+              {favorites.includes(item.id) ? '♥ Favorite' : '♡ Add favorite'}
+            </button>
+          </div>
+        </div>
+      </section>
+      <section className="detail-information">
+        <article>
+          <h2>Ingredients</h2>
+          <p>{item.ingredients.join(', ') || 'Ingredients are not yet published.'}</p>
+        </article>
+        <article>
+          <h2>Allergens</h2>
+          <p>{item.allergens.join(', ') || 'No allergens have been recorded.'}</p>
+        </article>
+        <article>
+          <h2>Extras</h2>
+          {item.extras.length ? item.extras.map((extra) => (
+            <p key={extra.id}>{extra.name} · {formatNaira(extra.priceKobo)}</p>
+          )) : <p>No extras are currently configured.</p>}
+        </article>
+        <article>
+          <h2>Modifiers</h2>
+          {item.modifiers.length ? item.modifiers.map((modifier) => (
+            <p key={modifier.id}>{modifier.name}: {modifier.options.join(', ')}</p>
+          )) : <p>No modifiers are currently configured.</p>}
+        </article>
+      </section>
+      {suggested.length > 0 && (
+        <section className="suggested-section">
+          <h2>Suggested combinations</h2>
+          <div>
+            {suggested.map((meal) => (
+              <Link key={meal.id} to={`/menu/${meal.slug}`}>
+                <img src={meal.image} alt="" />
+                <strong>{meal.name}</strong>
+                <span>{formatNaira(meal.priceKobo)}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   )
 }
 
@@ -676,7 +780,13 @@ function BrandPage({
   )
 }
 
-function MomentsPage() {
+function MomentsPage({
+  moments,
+  menuItems,
+}: {
+  moments: HavenMoment[]
+  menuItems: MenuItem[]
+}) {
   return (
     <>
       <PageHero
@@ -685,14 +795,29 @@ function MomentsPage() {
         description="Tell us what your day looks like and discover a meal that fits."
       />
       <section className="moments-page-grid">
-        {moments.map((moment, index) => (
-          <Link to="/menu" key={moment.title}>
-            <span>0{index + 1}</span>
-            <h2>{moment.title}</h2>
-            <p>{moment.description}</p>
-            <strong>Explore menu →</strong>
-          </Link>
-        ))}
+        {moments.filter((moment) => moment.active).map((moment, index) => {
+          const curated = menuItems.filter((item) =>
+            moment.itemIds.includes(item.id),
+          )
+          return (
+            <article key={moment.id}>
+              <span>0{index + 1}</span>
+              <h2>{moment.title}</h2>
+              <p>{moment.description}</p>
+              <div className="moment-meals">
+                {curated.map((item) => (
+                  <Link to={`/menu/${item.slug}`} key={item.id}>
+                    {item.name} · {formatNaira(item.priceKobo)}
+                  </Link>
+                ))}
+              </div>
+              {moment.scheduledService && (
+                <small>Scheduled pickup or delivery can be requested where available.</small>
+              )}
+              <Link to="/menu">Explore full menu →</Link>
+            </article>
+          )
+        })}
       </section>
     </>
   )
@@ -796,21 +921,223 @@ function TrackingPage() {
   )
 }
 
-function AccountPage() {
+function AccountPage({
+  customer,
+  menuItems,
+  onSave,
+  onReorder,
+}: {
+  customer: CustomerProfile
+  menuItems: MenuItem[]
+  onSave: (profile: CustomerProfile) => void
+  onReorder: (itemIds: number[]) => void
+}) {
+  const [draft, setDraft] = useState<CustomerProfile>(() => ({
+    ...customer,
+    favoriteMealIds: readStored(favoritesKey, customer.favoriteMealIds),
+  }))
+  const [notice, setNotice] = useState('')
+  const favoriteMeals = menuItems.filter((item) =>
+    draft.favoriteMealIds.includes(item.id),
+  )
+
+  function toggleFavorite(id: number) {
+    setDraft((current) => ({
+      ...current,
+      favoriteMealIds: current.favoriteMealIds.includes(id)
+        ? current.favoriteMealIds.filter((itemId) => itemId !== id)
+        : [...current.favoriteMealIds, id],
+    }))
+  }
+
   return (
     <>
       <PageHero
         kicker="Customer account"
-        title="Your Haven order history."
-        description="A future customer account will show saved details and supported past orders."
+        title="Your Haven profile."
+        description="Optional preferences stay on this device in this frontend concept."
       />
       <section className="account-section">
-        <div>
-          <h2>Account access is not yet connected</h2>
+        <div className="account-profile">
+          <h2>{draft.name ? `Welcome back, ${draft.name}` : 'New to Haven?'}</h2>
           <p>
-            This concept does not claim live customer authentication or order
-            history. Connect a secure account service before enabling it.
+            Explore the menu without registering. Save preferences only when
+            you choose to.
           </p>
+          <label>
+            Name
+            <input
+              value={draft.name}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, name: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Email
+            <input
+              type="email"
+              value={draft.email}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, email: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Phone
+            <input
+              value={draft.phone}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, phone: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Saved delivery addresses
+            <input
+              value={draft.addresses.join(', ')}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  addresses: event.target.value
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+                }))
+              }
+              placeholder="Enter one or more addresses"
+            />
+          </label>
+          <label>
+            Preferred spice level
+            <select
+              value={draft.spiceLevel}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  spiceLevel: event.target.value as CustomerProfile['spiceLevel'],
+                }))
+              }
+            >
+              {['Not set', 'Mild', 'Medium', 'Hot'].map((level) => (
+                <option key={level}>{level}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Dietary preferences
+            <input
+              value={draft.dietaryPreferences.join(', ')}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  dietaryPreferences: event.target.value
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+                }))
+              }
+              placeholder="e.g. Vegetarian"
+            />
+          </label>
+          <label>
+            Allergens to avoid
+            <input
+              value={draft.allergens.join(', ')}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  allergens: event.target.value
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+                }))
+              }
+              placeholder="e.g. Gluten, Milk"
+            />
+          </label>
+          <label>
+            Favorite combinations
+            <input
+              value={draft.favoriteCombinations.join(', ')}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  favoriteCombinations: event.target.value
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+                }))
+              }
+              placeholder="e.g. Jollof + plantain"
+            />
+          </label>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              onSave(draft)
+              writeStored(favoritesKey, draft.favoriteMealIds)
+              setNotice('Preferences saved on this device.')
+            }}
+          >
+            Save preferences
+          </button>
+          {notice && <p role="status">{notice}</p>}
+          <button
+            className="clear-preferences"
+            type="button"
+            onClick={() => {
+              const cleared = { ...defaultCustomerProfile }
+              setDraft(cleared)
+              onSave(cleared)
+              writeStored(favoritesKey, [])
+              setNotice('Saved preferences removed from this device.')
+            }}
+          >
+            Remove saved preferences
+          </button>
+        </div>
+
+        <div className="account-favorites">
+          <h2>Your Favorites</h2>
+          {favoriteMeals.length === 0 ? (
+            <p>Select favorite meals from the menu. No data is inferred.</p>
+          ) : (
+            favoriteMeals.map((item) => (
+              <div key={item.id}>
+                <Link to={`/menu/${item.slug}`}>{item.name}</Link>
+                <button type="button" onClick={() => toggleFavorite(item.id)}>
+                  Remove
+                </button>
+              </div>
+            ))
+          )}
+          <h2>Recent orders</h2>
+          {draft.previousOrders.length === 0 ? (
+            <p>No supported order history is available yet.</p>
+          ) : (
+            draft.previousOrders.map((order) => (
+              <div key={order.id}>
+                <span>{order.id}</span>
+                <button type="button" onClick={() => onReorder(order.itemIds)}>
+                  Reorder
+                </button>
+              </div>
+            ))
+          )}
+          <h2>Eligible Haven rewards</h2>
+          {draft.rewards.length === 0 ? (
+            <p>No rewards are currently recorded for this profile.</p>
+          ) : (
+            draft.rewards.map((reward) => <p key={reward}>{reward}</p>)
+          )}
+          <h2>Eligible offers</h2>
+          {draft.eligibleOffers.length === 0 ? (
+            <p>No eligible offers are currently recorded.</p>
+          ) : (
+            draft.eligibleOffers.map((offer) => <p key={offer}>{offer}</p>)
+          )}
         </div>
       </section>
     </>
@@ -910,17 +1237,31 @@ function OptionalServicePage({
 function AdminDashboard({
   brand,
   settings,
+  menuItems,
+  moments,
   onPublish,
+  onMenuPublish,
+  onMomentsPublish,
 }: {
   brand: BrandContent
   settings: AdminSettings
+  menuItems: MenuItem[]
+  moments: HavenMoment[]
   onPublish: (brand: BrandContent, settings: AdminSettings) => void
+  onMenuPublish: (items: MenuItem[]) => void
+  onMomentsPublish: (moments: HavenMoment[]) => void
 }) {
   const [draftBrand, setDraftBrand] = useState<BrandContent>(() =>
     readStored(draftBrandContentKey, brand),
   )
   const [draftSettings, setDraftSettings] = useState<AdminSettings>(() =>
     readStored(draftSettingsKey, settings),
+  )
+  const [draftMenu, setDraftMenu] = useState<MenuItem[]>(() =>
+    readStored(menuKey, menuItems),
+  )
+  const [draftMoments, setDraftMoments] = useState<HavenMoment[]>(() =>
+    readStored(momentsKey, moments),
   )
   const [notice, setNotice] = useState('')
 
@@ -943,16 +1284,136 @@ function AdminDashboard({
     })
   }
 
+  function updateMenuItem(id: number, patch: Partial<MenuItem>) {
+    setDraftMenu((current) =>
+      current.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    )
+  }
+
+  function moveMenuItem(index: number, direction: -1 | 1) {
+    setDraftMenu((current) => {
+      const next = [...current]
+      const target = index + direction
+      if (target < 0 || target >= next.length) return current
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  function addMenuItem() {
+    setDraftMenu((current) => {
+      const id = Math.max(0, ...current.map((item) => item.id)) + 1
+      return [
+        ...current,
+        {
+          id,
+          slug: `new-meal-${id}`,
+          name: 'New Haven meal',
+          description: 'Add a clear description.',
+          category: draftSettings.categories[0] || 'Popular',
+          priceKobo: 0,
+          available: true,
+          image: '',
+          featured: false,
+          portion: 'Single portion',
+          ingredients: [],
+          allergens: [],
+          dietary: [],
+          preparationMinutes: null,
+          popularity: 0,
+          extras: [],
+          modifiers: [],
+          suggestedItemIds: [],
+          bundle: false,
+        },
+      ]
+    })
+  }
+
+  function updateExtra(itemId: number, extraId: string, patch: {
+    name?: string
+    priceKobo?: number
+  }) {
+    setDraftMenu((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              extras: item.extras.map((extra) =>
+                extra.id === extraId ? { ...extra, ...patch } : extra,
+              ),
+            }
+          : item,
+      ),
+    )
+  }
+
+  function updateModifier(itemId: number, modifierId: string, options: string) {
+    setDraftMenu((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              modifiers: item.modifiers.map((modifier) =>
+                modifier.id === modifierId
+                  ? { ...modifier, options: options.split(',').map((option) => option.trim()).filter(Boolean) }
+                  : modifier,
+              ),
+            }
+          : item,
+      ),
+    )
+  }
+
+  function updateMoment(id: string, patch: Partial<HavenMoment>) {
+    setDraftMoments((current) =>
+      current.map((moment) =>
+        moment.id === id ? { ...moment, ...patch } : moment,
+      ),
+    )
+  }
+
+  function moveMoment(index: number, direction: -1 | 1) {
+    setDraftMoments((current) => {
+      const next = [...current]
+      const target = index + direction
+      if (target < 0 || target >= next.length) return current
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  function addMoment() {
+    setDraftMoments((current) => [
+      ...current,
+      {
+        id: `moment-${Date.now()}`,
+        title: 'New Haven Moment',
+        description: 'Describe this occasion.',
+        active: false,
+        itemIds: [],
+        suggestedExtraIds: [],
+        scheduledService: false,
+      },
+    ])
+  }
+
   function saveDraft() {
     writeStored(draftBrandContentKey, draftBrand)
     writeStored(draftSettingsKey, draftSettings)
+    writeStored(menuKey, draftMenu)
+    writeStored(momentsKey, draftMoments)
     setNotice('Draft saved on this device.')
   }
 
   function publish() {
     writeStored(brandContentKey, draftBrand)
     writeStored(settingsKey, draftSettings)
+    writeStored(menuKey, draftMenu)
+    writeStored(momentsKey, draftMoments)
     onPublish(draftBrand, draftSettings)
+    onMenuPublish(draftMenu)
+    onMomentsPublish(draftMoments)
     setNotice('Approved content published.')
   }
 
@@ -1042,6 +1503,32 @@ function AdminDashboard({
             <button
               type="button"
               onClick={() =>
+                setDraftSettings((current) => {
+                  const next = [...current.categories]
+                  if (index === 0) return current
+                  ;[next[index], next[index - 1]] = [next[index - 1], next[index]]
+                  return { ...current, categories: next }
+                })
+              }
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setDraftSettings((current) => {
+                  const next = [...current.categories]
+                  if (index === next.length - 1) return current
+                  ;[next[index], next[index + 1]] = [next[index + 1], next[index]]
+                  return { ...current, categories: next }
+                })
+              }
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              onClick={() =>
                 setDraftSettings((current) => ({
                   ...current,
                   categories: current.categories.filter((_, itemIndex) => itemIndex !== index),
@@ -1063,6 +1550,453 @@ function AdminDashboard({
         >
           Add category
         </button>
+      </div>
+
+      <div className="admin-panel">
+        <h2>Menu management</h2>
+        <p>
+          Prices are stored as integer kobo. A meal marked unavailable cannot be
+          added to a new order.
+        </p>
+        <button type="button" onClick={addMenuItem}>Add menu item</button>
+        {draftMenu.map((item, index) => (
+          <article className="menu-editor" key={item.id}>
+            <div className="menu-editor-heading">
+              <strong>{item.name}</strong>
+              <div>
+                <button type="button" onClick={() => moveMenuItem(index, -1)}>↑</button>
+                <button type="button" onClick={() => moveMenuItem(index, 1)}>↓</button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftMenu((current) =>
+                      current.filter((candidate) => candidate.id !== item.id),
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+            <div className="menu-editor-grid">
+              <label>
+                Name
+                <input
+                  value={item.name}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { name: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                URL slug
+                <input
+                  value={item.slug}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { slug: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Category
+                <select
+                  value={item.category}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { category: event.target.value })
+                  }
+                >
+                  {draftSettings.categories.map((category) => (
+                    <option key={category}>{category}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Price in kobo
+                <input
+                  type="number"
+                  min="0"
+                  value={item.priceKobo}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, {
+                      priceKobo: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Portion
+                <input
+                  value={item.portion}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { portion: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Preparation minutes
+                <input
+                  type="number"
+                  min="0"
+                  value={item.preparationMinutes ?? ''}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, {
+                      preparationMinutes: event.target.value
+                        ? Number(event.target.value)
+                        : null,
+                    })
+                  }
+                />
+              </label>
+              <label className="wide-field">
+                Description
+                <textarea
+                  value={item.description}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { description: event.target.value })
+                  }
+                />
+              </label>
+              <label className="wide-field">
+                Image URL
+                <input
+                  value={item.image}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { image: event.target.value })
+                  }
+                />
+              </label>
+              <label className="wide-field">
+                Upload or replace image
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    const reader = new FileReader()
+                    reader.onload = () =>
+                      updateMenuItem(item.id, {
+                        image: String(reader.result),
+                      })
+                    reader.readAsDataURL(file)
+                  }}
+                />
+              </label>
+              <label>
+                Ingredients (comma separated)
+                <input
+                  value={item.ingredients.join(', ')}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, {
+                      ingredients: event.target.value
+                        .split(',')
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Allergens (comma separated)
+                <input
+                  value={item.allergens.join(', ')}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, {
+                      allergens: event.target.value
+                        .split(',')
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Dietary information
+                <input
+                  value={item.dietary.join(', ')}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, {
+                      dietary: event.target.value
+                        .split(',')
+                        .map((value) => value.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Popularity score
+                <input
+                  type="number"
+                  min="0"
+                  value={item.popularity}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, {
+                      popularity: Number(event.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={item.available}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { available: event.target.checked })
+                  }
+                />
+                Available for new orders
+              </label>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(item.featured)}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { featured: event.target.checked })
+                  }
+                />
+                Featured meal
+              </label>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(item.bundle)}
+                  onChange={(event) =>
+                    updateMenuItem(item.id, { bundle: event.target.checked })
+                  }
+                />
+                Bundle
+              </label>
+            </div>
+
+            <div className="editor-subsection">
+              <h3>Extras</h3>
+              {item.extras.map((extra) => (
+                <div className="editor-row" key={extra.id}>
+                  <input
+                    value={extra.name}
+                    onChange={(event) =>
+                      updateExtra(item.id, extra.id, { name: event.target.value })
+                    }
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    value={extra.priceKobo}
+                    onChange={(event) =>
+                      updateExtra(item.id, extra.id, {
+                        priceKobo: Number(event.target.value),
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMenuItem(item.id, {
+                        extras: item.extras.filter(
+                          (candidate) => candidate.id !== extra.id,
+                        ),
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  updateMenuItem(item.id, {
+                    extras: [
+                      ...item.extras,
+                      {
+                        id: `extra-${Date.now()}`,
+                        name: 'New extra',
+                        priceKobo: 0,
+                      },
+                    ],
+                  })
+                }
+              >
+                Add extra
+              </button>
+            </div>
+
+            <div className="editor-subsection">
+              <h3>Modifiers</h3>
+              {item.modifiers.map((modifier) => (
+                <div className="editor-row" key={modifier.id}>
+                  <input
+                    value={modifier.name}
+                    onChange={(event) =>
+                      updateMenuItem(item.id, {
+                        modifiers: item.modifiers.map((candidate) =>
+                          candidate.id === modifier.id
+                            ? { ...candidate, name: event.target.value }
+                            : candidate,
+                        ),
+                      })
+                    }
+                  />
+                  <input
+                    value={modifier.options.join(', ')}
+                    onChange={(event) =>
+                      updateModifier(item.id, modifier.id, event.target.value)
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMenuItem(item.id, {
+                        modifiers: item.modifiers.filter(
+                          (candidate) => candidate.id !== modifier.id,
+                        ),
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  updateMenuItem(item.id, {
+                    modifiers: [
+                      ...item.modifiers,
+                      {
+                        id: `modifier-${Date.now()}`,
+                        name: 'New modifier',
+                        options: ['Option 1'],
+                      },
+                    ],
+                  })
+                }
+              >
+                Add modifier
+              </button>
+            </div>
+
+            <div className="editor-subsection">
+              <h3>Suggested combinations</h3>
+              {draftMenu.map((candidate) => (
+                <label className="toggle-row" key={candidate.id}>
+                  <input
+                    type="checkbox"
+                    checked={item.suggestedItemIds.includes(candidate.id)}
+                    onChange={(event) =>
+                      updateMenuItem(item.id, {
+                        suggestedItemIds: event.target.checked
+                          ? [...item.suggestedItemIds, candidate.id]
+                          : item.suggestedItemIds.filter(
+                              (id) => id !== candidate.id,
+                            ),
+                      })
+                    }
+                  />
+                  {candidate.name}
+                </label>
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+
+      <div className="admin-panel">
+        <h2>Haven Moments management</h2>
+        <p>Create, publish, reorder and deactivate occasion-based discovery.</p>
+        <button type="button" onClick={addMoment}>Add Haven Moment</button>
+        {draftMoments.map((moment, index) => (
+          <article className="moment-editor" key={moment.id}>
+            <div className="menu-editor-heading">
+              <strong>{moment.title}</strong>
+              <div>
+                <button type="button" onClick={() => moveMoment(index, -1)}>↑</button>
+                <button type="button" onClick={() => moveMoment(index, 1)}>↓</button>
+              </div>
+            </div>
+            <label>
+              Title
+              <input
+                value={moment.title}
+                onChange={(event) =>
+                  updateMoment(moment.id, { title: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              Description
+              <textarea
+                value={moment.description}
+                onChange={(event) =>
+                  updateMoment(moment.id, { description: event.target.value })
+                }
+              />
+            </label>
+            <label className="toggle-row">
+              <input
+                type="checkbox"
+                checked={moment.active}
+                onChange={(event) =>
+                  updateMoment(moment.id, { active: event.target.checked })
+                }
+              />
+              Published and active
+            </label>
+            <label className="toggle-row">
+              <input
+                type="checkbox"
+                checked={moment.scheduledService}
+                onChange={(event) =>
+                  updateMoment(moment.id, {
+                    scheduledService: event.target.checked,
+                  })
+                }
+              />
+              Supports scheduled pickup or delivery where available
+            </label>
+            <div className="editor-subsection">
+              <h3>Curated meals</h3>
+              {draftMenu.map((item) => (
+                <label className="toggle-row" key={item.id}>
+                  <input
+                    type="checkbox"
+                    checked={moment.itemIds.includes(item.id)}
+                    onChange={(event) =>
+                      updateMoment(moment.id, {
+                        itemIds: event.target.checked
+                          ? [...moment.itemIds, item.id]
+                          : moment.itemIds.filter((id) => id !== item.id),
+                      })
+                    }
+                  />
+                  {item.name}
+                </label>
+              ))}
+            </div>
+            <div className="editor-subsection">
+              <h3>Suggested extras</h3>
+              {draftMenu.flatMap((item) => item.extras).map((extra) => (
+                <label className="toggle-row" key={extra.id}>
+                  <input
+                    type="checkbox"
+                    checked={moment.suggestedExtraIds.includes(extra.id)}
+                    onChange={(event) =>
+                      updateMoment(moment.id, {
+                        suggestedExtraIds: event.target.checked
+                          ? [...moment.suggestedExtraIds, extra.id]
+                          : moment.suggestedExtraIds.filter(
+                              (id) => id !== extra.id,
+                            ),
+                      })
+                    }
+                  />
+                  {extra.name}
+                </label>
+              ))}
+            </div>
+          </article>
+        ))}
       </div>
 
       <div className="admin-panel">
@@ -1120,12 +2054,14 @@ function AdminDashboard({
 function CartDrawer({
   open,
   cart,
+  menuItems,
   onClose,
   onAdd,
   onRemove,
 }: {
   open: boolean
   cart: CartEntry[]
+  menuItems: MenuItem[]
   onClose: () => void
   onAdd: (id: number) => void
   onRemove: (id: number) => void
@@ -1133,7 +2069,7 @@ function CartDrawer({
   const navigate = useNavigate()
   const total = cart.reduce((sum, entry) => {
     const item = menuItems.find((meal) => meal.id === entry.id)
-    return sum + (item?.price ?? 0) * entry.quantity
+    return sum + (item?.priceKobo ?? 0) * entry.quantity
   }, 0)
   if (!open) return null
   return (
@@ -1172,7 +2108,7 @@ function CartDrawer({
                     <img src={item.image} alt="" />
                     <div>
                       <strong>{item.name}</strong>
-                      <span>{formatNaira(item.price)}</span>
+                      <span>{formatNaira(item.priceKobo)}</span>
                       <div>
                         <button type="button" onClick={() => onRemove(entry.id)}>−</button>
                         <b>{entry.quantity}</b>
@@ -1206,12 +2142,23 @@ function AppShell() {
   )
   const [cart, setCart] = useState<CartEntry[]>([])
   const [cartOpen, setCartOpen] = useState(false)
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() =>
+    readStored(menuKey, defaultMenuItems),
+  )
+  const [moments, setMoments] = useState<HavenMoment[]>(() =>
+    readStored(momentsKey, defaultMoments),
+  )
+  const [customer, setCustomer] = useState<CustomerProfile>(() =>
+    readStored(customerKey, defaultCustomerProfile),
+  )
   const cartCount = useMemo(
     () => cart.reduce((sum, entry) => sum + entry.quantity, 0),
     [cart],
   )
 
   function addToCart(id: number) {
+    const item = menuItems.find((candidate) => candidate.id === id)
+    if (!item?.available) return
     setCart((current) =>
       current.some((entry) => entry.id === id)
         ? current.map((entry) =>
@@ -1242,10 +2189,10 @@ function AppShell() {
       <Header cartCount={cartCount} onOpenCart={() => setCartOpen(true)} />
       <main>
         <Routes>
-          <Route path="/" element={<Home brand={brand} settings={settings} onAdd={addToCart} />} />
-          <Route path="/menu" element={<MenuPage settings={settings} onAdd={addToCart} />} />
-          <Route path="/menu/:slug" element={<FoodDetail onAdd={addToCart} />} />
-          <Route path="/moments" element={<MomentsPage />} />
+          <Route path="/" element={<Home brand={brand} settings={settings} menuItems={menuItems} moments={moments} onAdd={addToCart} />} />
+          <Route path="/menu" element={<MenuPage settings={settings} menuItems={menuItems} onAdd={addToCart} />} />
+          <Route path="/menu/:slug" element={<FoodDetail menuItems={menuItems} onAdd={addToCart} />} />
+          <Route path="/moments" element={<MomentsPage moments={moments} menuItems={menuItems} />} />
           <Route path="/about" element={<BrandPage type="about" brand={brand} />} />
           <Route path="/mission" element={<BrandPage type="mission" brand={brand} />} />
           <Route path="/vision" element={<BrandPage type="vision" brand={brand} />} />
@@ -1253,7 +2200,19 @@ function AppShell() {
           <Route path="/contact" element={<ContactPage settings={settings} />} />
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/track-order" element={<TrackingPage />} />
-          <Route path="/account" element={<AccountPage />} />
+          <Route path="/account" element={
+            <AccountPage
+              customer={customer}
+              menuItems={menuItems}
+              onSave={(profile) => {
+                setCustomer(profile)
+                writeStored(customerKey, profile)
+              }}
+              onReorder={(itemIds) =>
+                itemIds.forEach((itemId) => addToCart(itemId))
+              }
+            />
+          } />
           <Route path="/privacy" element={<LegalPage type="privacy" />} />
           <Route path="/terms" element={<LegalPage type="terms" />} />
           <Route path="/delivery-pickup" element={<LegalPage type="delivery" />} />
@@ -1261,7 +2220,7 @@ function AppShell() {
           <Route path="/gift-meals" element={<OptionalServicePage service="giftMeals" settings={settings} />} />
           <Route path="/reservations" element={<OptionalServicePage service="reservations" settings={settings} />} />
           <Route path="/catering" element={<OptionalServicePage service="catering" settings={settings} />} />
-          <Route path="/admin" element={<AdminDashboard brand={brand} settings={settings} onPublish={publish} />} />
+          <Route path="/admin" element={<AdminDashboard brand={brand} settings={settings} menuItems={menuItems} moments={moments} onPublish={publish} onMenuPublish={setMenuItems} onMomentsPublish={setMoments} />} />
           <Route path="*" element={<PageHero kicker="404" title="This page was not found." description="Return to Haven to continue exploring." />} />
         </Routes>
       </main>
@@ -1269,6 +2228,7 @@ function AppShell() {
       <CartDrawer
         open={cartOpen}
         cart={cart}
+        menuItems={menuItems}
         onClose={() => setCartOpen(false)}
         onAdd={addToCart}
         onRemove={removeFromCart}

@@ -21,12 +21,23 @@ This build includes:
 - Haven Moments discovery cards
 - Filterable restaurant menu
 - Interactive order basket
+- Guest-friendly menu search and filters for price, category, availability,
+  dietary information and popularity
+- Food detail pages with portions, ingredients, allergens, preparation estimates,
+  extras, modifiers and suggested combinations
+- Favorite meals and optional local customer preferences
+- Seven editable Haven Moments, including Family Meal, Quick Lunch, Date Night,
+  Celebration, Office Meal, Comfort Meal and Send Someone a Meal
+- Menu management for categories, items, precise kobo prices, images,
+  availability, portions, ingredients, allergens, preparation, extras,
+  modifiers, bundles, featured meals and display order
 - Business story and official brand footer
 - Restaurant structured metadata
 
 The administration dashboard currently stores drafts and published settings
-in browser local storage. Production use requires authenticated administration
-and a durable backend.
+in browser local storage. Customer preferences also remain on the current
+device. Production use requires authenticated administration, a durable
+backend, secure account handling, live order history and payment integration.
 
 ## Run locally
 
