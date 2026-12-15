@@ -37,12 +37,10 @@ import {
   menuKey,
   momentsKey,
 } from './experience'
+import type { CartAdd, CartEntry } from './cart'
+import { cartEntryKey } from './cart'
+import { CheckoutPage } from './Checkout'
 import './App.css'
-
-type CartEntry = {
-  id: number
-  quantity: number
-}
 
 const currentYear = new Date().getFullYear()
 
@@ -199,7 +197,7 @@ function Home({
   settings: AdminSettings
   menuItems: MenuItem[]
   moments: HavenMoment[]
-  onAdd: (id: number) => void
+  onAdd: CartAdd
 }) {
   const featured = menuItems.filter((item) => item.featured)
   return (
@@ -431,7 +429,7 @@ function MenuPage({
 }: {
   settings: AdminSettings
   menuItems: MenuItem[]
-  onAdd: (id: number) => void
+  onAdd: CartAdd
 }) {
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
@@ -597,13 +595,17 @@ function FoodDetail({
   onAdd,
 }: {
   menuItems: MenuItem[]
-  onAdd: (id: number) => void
+  onAdd: CartAdd
 }) {
   const { slug } = useParams()
   const item = menuItems.find((meal) => meal.slug === slug)
   const [favorites, setFavorites] = useState<number[]>(() =>
     readStored(favoritesKey, []),
   )
+  const [selectedExtras, setSelectedExtras] = useState<string[]>([])
+  const [selectedModifiers, setSelectedModifiers] = useState<
+    Record<string, string>
+  >({})
   if (!item) {
     return <PageHero kicker="Menu" title="Meal not found" description="This meal is not on the current menu." />
   }
@@ -650,7 +652,9 @@ function FoodDetail({
               className="primary-button"
               type="button"
               disabled={!item.available}
-              onClick={() => onAdd(item.id)}
+              onClick={() =>
+                onAdd(item.id, selectedExtras, selectedModifiers)
+              }
             >
               {item.available ? 'Add to order +' : 'Unavailable'}
             </button>
@@ -672,13 +676,42 @@ function FoodDetail({
         <article>
           <h2>Extras</h2>
           {item.extras.length ? item.extras.map((extra) => (
-            <p key={extra.id}>{extra.name} · {formatNaira(extra.priceKobo)}</p>
+            <label className="detail-option" key={extra.id}>
+              <input
+                type="checkbox"
+                checked={selectedExtras.includes(extra.id)}
+                onChange={(event) =>
+                  setSelectedExtras((current) =>
+                    event.target.checked
+                      ? [...current, extra.id]
+                      : current.filter((id) => id !== extra.id),
+                  )
+                }
+              />
+              <span>{extra.name} · {formatNaira(extra.priceKobo)}</span>
+            </label>
           )) : <p>No extras are currently configured.</p>}
         </article>
         <article>
           <h2>Modifiers</h2>
           {item.modifiers.length ? item.modifiers.map((modifier) => (
-            <p key={modifier.id}>{modifier.name}: {modifier.options.join(', ')}</p>
+            <label className="detail-option" key={modifier.id}>
+              <span>{modifier.name}</span>
+              <select
+                value={selectedModifiers[modifier.id] ?? ''}
+                onChange={(event) =>
+                  setSelectedModifiers((current) => ({
+                    ...current,
+                    [modifier.id]: event.target.value,
+                  }))
+                }
+              >
+                <option value="">Choose an option</option>
+                {modifier.options.map((option) => (
+                  <option key={option}>{option}</option>
+                ))}
+              </select>
+            </label>
           )) : <p>No modifiers are currently configured.</p>}
         </article>
       </section>
@@ -2063,13 +2096,17 @@ function CartDrawer({
   cart: CartEntry[]
   menuItems: MenuItem[]
   onClose: () => void
-  onAdd: (id: number) => void
-  onRemove: (id: number) => void
+  onAdd: CartAdd
+  onRemove: (entry: CartEntry) => void
 }) {
   const navigate = useNavigate()
   const total = cart.reduce((sum, entry) => {
     const item = menuItems.find((meal) => meal.id === entry.id)
-    return sum + (item?.priceKobo ?? 0) * entry.quantity
+    const extraTotal = entry.extras.reduce((sumExtra, extraId) => {
+      const extra = item?.extras.find((candidate) => candidate.id === extraId)
+      return sumExtra + (extra?.priceKobo ?? 0)
+    }, 0)
+    return sum + ((item?.priceKobo ?? 0) + extraTotal) * entry.quantity
   }, 0)
   if (!open) return null
   return (
@@ -2104,15 +2141,48 @@ function CartDrawer({
                 const item = menuItems.find((meal) => meal.id === entry.id)
                 if (!item) return null
                 return (
-                  <div className="cart-item" key={entry.id}>
+                  <div className="cart-item" key={cartEntryKey(entry)}>
                     <img src={item.image} alt="" />
                     <div>
                       <strong>{item.name}</strong>
                       <span>{formatNaira(item.priceKobo)}</span>
+                      {entry.extras.length > 0 && (
+                        <small>
+                          Extras:{' '}
+                          {entry.extras
+                            .map(
+                              (extraId) =>
+                                item.extras.find(
+                                  (extra) => extra.id === extraId,
+                                )?.name,
+                            )
+                            .filter(Boolean)
+                            .join(', ')}
+                        </small>
+                      )}
+                      {Object.entries(entry.modifiers).length > 0 && (
+                        <small>
+                          {Object.entries(entry.modifiers)
+                            .map(([modifierId, option]) => {
+                              const modifier = item.modifiers.find(
+                                (candidate) => candidate.id === modifierId,
+                              )
+                              return `${modifier?.name ?? modifierId}: ${option}`
+                            })
+                            .join(' · ')}
+                        </small>
+                      )}
                       <div>
-                        <button type="button" onClick={() => onRemove(entry.id)}>−</button>
+                        <button type="button" onClick={() => onRemove(entry)}>−</button>
                         <b>{entry.quantity}</b>
-                        <button type="button" onClick={() => onAdd(entry.id)}>+</button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAdd(entry.id, entry.extras, entry.modifiers)
+                          }
+                        >
+                          +
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -2121,10 +2191,16 @@ function CartDrawer({
             </div>
             <div className="cart-summary">
               <div><span>Subtotal</span><strong>{formatNaira(total)}</strong></div>
-              <p>
-                Checkout is not connected in this frontend milestone. No payment
-                or order has been submitted.
-              </p>
+              <button
+                className="checkout-button"
+                type="button"
+                onClick={() => {
+                  onClose()
+                  navigate('/checkout')
+                }}
+              >
+                Proceed to checkout
+              </button>
             </div>
           </>
         )}
@@ -2156,23 +2232,34 @@ function AppShell() {
     [cart],
   )
 
-  function addToCart(id: number) {
+  function addToCart(
+    id: number,
+    extras: string[] = [],
+    modifiers: Record<string, string> = {},
+  ) {
     const item = menuItems.find((candidate) => candidate.id === id)
     if (!item?.available) return
+    const entry: CartEntry = { id, quantity: 1, extras, modifiers }
+    const key = cartEntryKey(entry)
     setCart((current) =>
-      current.some((entry) => entry.id === id)
-        ? current.map((entry) =>
-            entry.id === id ? { ...entry, quantity: entry.quantity + 1 } : entry,
+      current.some((candidate) => cartEntryKey(candidate) === key)
+        ? current.map((candidate) =>
+            cartEntryKey(candidate) === key
+              ? { ...candidate, quantity: candidate.quantity + 1 }
+              : candidate,
           )
-        : [...current, { id, quantity: 1 }],
+        : [...current, entry],
     )
   }
 
-  function removeFromCart(id: number) {
+  function removeFromCart(target: CartEntry) {
+    const key = cartEntryKey(target)
     setCart((current) =>
       current
         .map((entry) =>
-          entry.id === id ? { ...entry, quantity: entry.quantity - 1 } : entry,
+          cartEntryKey(entry) === key
+            ? { ...entry, quantity: entry.quantity - 1 }
+            : entry,
         )
         .filter((entry) => entry.quantity > 0),
     )
@@ -2220,6 +2307,17 @@ function AppShell() {
           <Route path="/gift-meals" element={<OptionalServicePage service="giftMeals" settings={settings} />} />
           <Route path="/reservations" element={<OptionalServicePage service="reservations" settings={settings} />} />
           <Route path="/catering" element={<OptionalServicePage service="catering" settings={settings} />} />
+          <Route
+            path="/checkout"
+            element={
+              <CheckoutPage
+                cart={cart}
+                menuItems={menuItems}
+                customer={customer}
+                onClear={() => setCart([])}
+              />
+            }
+          />
           <Route path="/admin" element={<AdminDashboard brand={brand} settings={settings} menuItems={menuItems} moments={moments} onPublish={publish} onMenuPublish={setMenuItems} onMomentsPublish={setMoments} />} />
           <Route path="*" element={<PageHero kicker="404" title="This page was not found." description="Return to Haven to continue exploring." />} />
         </Routes>

@@ -21,6 +21,8 @@ This build includes:
 - Haven Moments discovery cards
 - Filterable restaurant menu
 - Interactive order basket
+- Server-validated checkout with delivery, pickup, scheduling, customizations,
+  extras, discounts, fees and authoritative kobo totals
 - Guest-friendly menu search and filters for price, category, availability,
   dietary information and popularity
 - Food detail pages with portions, ingredients, allergens, preparation estimates,
@@ -36,8 +38,12 @@ This build includes:
 
 The administration dashboard currently stores drafts and published settings
 in browser local storage. Customer preferences also remain on the current
-device. Production use requires authenticated administration, a durable
-backend, secure account handling, live order history and payment integration.
+device. The checkout API validates prices, availability, extras, modifiers,
+discounts and fees on the server and ignores client-submitted totals.
+
+Production use requires authenticated administration, a durable backend,
+secure account handling, live order history, persistent order storage and
+payment integration.
 
 ## Run locally
 
@@ -45,6 +51,9 @@ backend, secure account handling, live order history and payment integration.
 npm install
 npm run dev
 ```
+
+The development command starts Vite and the checkout API. The API is available
+through `/api`; `npm start` starts the production server.
 
 ## Validate
 

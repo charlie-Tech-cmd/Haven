@@ -1,0 +1,456 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { CartEntry } from './cart'
+import type { CustomerProfile, MenuItem } from './experience'
+
+type CheckoutConfig = {
+  deliveryEnabled: boolean
+  pickupEnabled: boolean
+  scheduledEnabled: boolean
+  paymentMethods: Array<{ id: string; label: string }>
+}
+
+type QuoteLine = {
+  itemId: number
+  name: string
+  quantity: number
+  extras: string[]
+  modifiers: Record<string, string>
+  lineTotalKobo: number
+}
+
+type CheckoutQuote = {
+  items: QuoteLine[]
+  subtotalKobo: number
+  discountKobo: number
+  deliveryFeeKobo: number
+  serviceFeeKobo: number
+  totalKobo: number
+  discountCode: string | null
+}
+
+type OrderResult = {
+  orderId: string
+  status: string
+  paymentStatus: string
+  quote: CheckoutQuote
+}
+
+function formatNaira(priceKobo: number) {
+  return new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    maximumFractionDigits: 0,
+  }).format(priceKobo / 100)
+}
+
+export function CheckoutPage({
+  cart,
+  menuItems,
+  customer,
+  onClear,
+}: {
+  cart: CartEntry[]
+  menuItems: MenuItem[]
+  customer: CustomerProfile
+  onClear: () => void
+}) {
+  const [config, setConfig] = useState<CheckoutConfig | null>(null)
+  const [configError, setConfigError] = useState('')
+  const [quote, setQuote] = useState<CheckoutQuote | null>(null)
+  const [quoteError, setQuoteError] = useState('')
+  const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>(
+    'delivery',
+  )
+  const [scheduledAt, setScheduledAt] = useState('')
+  const [discountInput, setDiscountInput] = useState('')
+  const [discountCode, setDiscountCode] = useState('')
+  const [name, setName] = useState(customer.name)
+  const [email, setEmail] = useState(customer.email)
+  const [phone, setPhone] = useState(customer.phone)
+  const [address, setAddress] = useState(customer.addresses[0] ?? '')
+  const [notes, setNotes] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  const [orderResult, setOrderResult] = useState<OrderResult | null>(null)
+
+  const requestItems = useMemo(
+    () =>
+      cart.map((entry) => ({
+        id: entry.id,
+        quantity: entry.quantity,
+        extras: entry.extras,
+        modifiers: entry.modifiers,
+      })),
+    [cart],
+  )
+  const quoteLoading = Boolean(config && cart.length > 0 && !quote && !quoteError)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/checkout/config', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error('Checkout settings could not be loaded.')
+        }
+        return (await response.json()) as CheckoutConfig
+      })
+      .then((nextConfig) => {
+        setConfig(nextConfig)
+        setPaymentMethod(nextConfig.paymentMethods[0]?.id ?? '')
+        if (!nextConfig.deliveryEnabled && nextConfig.pickupEnabled) {
+          setFulfillment('pickup')
+        }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setConfigError(
+          error instanceof Error
+            ? error.message
+            : 'Checkout settings could not be loaded.',
+        )
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!config || cart.length === 0) {
+      return
+    }
+    const controller = new AbortController()
+    fetch('/api/checkout/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        items: requestItems,
+        fulfillment: {
+          type: fulfillment,
+          scheduledAt: scheduledAt || null,
+        },
+        discountCode,
+      }),
+    })
+      .then(async (response) => {
+        const result = (await response.json()) as {
+          error?: string
+          quote?: CheckoutQuote
+        }
+        if (!response.ok) {
+          throw new Error(result.error ?? 'The checkout total could not be calculated.')
+        }
+        if (!result.quote) {
+          throw new Error('The checkout total was not returned.')
+        }
+        setQuote(result.quote)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setQuote(null)
+        setQuoteError(
+          error instanceof Error
+            ? error.message
+            : 'The checkout total could not be calculated.',
+        )
+      })
+    return () => controller.abort()
+  }, [cart.length, config, discountCode, fulfillment, requestItems, scheduledAt])
+
+  async function submitOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!quote || !config) return
+    setSubmitting(true)
+    setOrderError('')
+    setOrderResult(null)
+    try {
+      const response = await fetch('/api/checkout/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: requestItems,
+          fulfillment: {
+            type: fulfillment,
+            scheduledAt: scheduledAt || null,
+          },
+          discountCode,
+          customer: {
+            name,
+            email,
+            phone,
+            address,
+            notes,
+            paymentMethod,
+          },
+        }),
+      })
+      const result = (await response.json()) as {
+        error?: string
+        order?: OrderResult
+      }
+      if (!response.ok || !result.order) {
+        throw new Error(result.error ?? 'The order could not be submitted.')
+      }
+      setOrderResult(result.order)
+      onClear()
+    } catch (error: unknown) {
+      setOrderError(
+        error instanceof Error
+          ? error.message
+          : 'The order could not be submitted.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  if (cart.length === 0 && !orderResult) {
+    return (
+      <section className="checkout-empty">
+        <span>H</span>
+        <h1>Your basket is empty.</h1>
+        <p>Add a meal from the menu before starting checkout.</p>
+      </section>
+    )
+  }
+
+  if (orderResult) {
+    return (
+      <section className="order-confirmation">
+        <span className="section-kicker">Order received</span>
+        <h1>Thank you, {name || 'Haven customer'}.</h1>
+        <p>
+          Order <strong>{orderResult.orderId}</strong> has been received.
+          Payment status is <strong>{orderResult.paymentStatus}</strong>.
+        </p>
+        <div>
+          <span>Final total</span>
+          <strong>{formatNaira(orderResult.quote.totalKobo)}</strong>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <section className="checkout-section">
+      <div className="checkout-heading">
+        <span className="section-kicker">Secure checkout</span>
+        <h1>Review and confirm your Haven order.</h1>
+        <p>
+          Prices, availability, discounts and charges are checked by the Haven
+          server before an order is accepted.
+        </p>
+      </div>
+
+      {configError && <p className="checkout-error" role="alert">{configError}</p>}
+
+      <form className="checkout-layout" onSubmit={submitOrder}>
+        <div className="checkout-form">
+          <fieldset>
+            <legend>Service</legend>
+            <div className="fulfillment-options">
+              {config?.deliveryEnabled && (
+                <label>
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    checked={fulfillment === 'delivery'}
+                    onChange={() => setFulfillment('delivery')}
+                  />
+                  Delivery
+                </label>
+              )}
+              {config?.pickupEnabled && (
+                <label>
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    checked={fulfillment === 'pickup'}
+                    onChange={() => setFulfillment('pickup')}
+                  />
+                  Pickup
+                </label>
+              )}
+            </div>
+            {config?.scheduledEnabled && (
+              <label>
+                Schedule for later
+                <input
+                  type="datetime-local"
+                  value={scheduledAt}
+                  onChange={(event) => setScheduledAt(event.target.value)}
+                />
+                <small>Leave blank for the earliest available time.</small>
+              </label>
+            )}
+          </fieldset>
+
+          <fieldset>
+            <legend>Customer information</legend>
+            <div className="checkout-fields">
+              <label>
+                Full name
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Phone number
+                <input
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </label>
+              {fulfillment === 'delivery' && (
+                <label className="wide-field">
+                  Delivery address
+                  <textarea
+                    value={address}
+                    onChange={(event) => setAddress(event.target.value)}
+                    required
+                  />
+                </label>
+              )}
+              <label className="wide-field">
+                Order notes
+                <textarea
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  placeholder="Optional preparation or access notes"
+                />
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Payment method</legend>
+            <div className="payment-options">
+              {config?.paymentMethods.map((method) => (
+                <label key={method.id}>
+                  <input
+                    type="radio"
+                    name="payment"
+                    value={method.id}
+                    checked={paymentMethod === method.id}
+                    onChange={() => setPaymentMethod(method.id)}
+                    required
+                  />
+                  {method.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Discount</legend>
+            <div className="discount-row">
+              <input
+                value={discountInput}
+                onChange={(event) => setDiscountInput(event.target.value)}
+                placeholder="Discount code"
+              />
+              <button
+                type="button"
+                onClick={() => setDiscountCode(discountInput.trim().toUpperCase())}
+              >
+                Apply
+              </button>
+            </div>
+          </fieldset>
+        </div>
+
+        <aside className="checkout-summary">
+          <h2>Your order</h2>
+          {quoteLoading && <p>Checking prices and availability…</p>}
+          {quoteError && <p className="checkout-error" role="alert">{quoteError}</p>}
+          {quote && (
+            <>
+              <div className="checkout-lines">
+                {quote.items.map((line) => (
+                  <div className="checkout-line" key={`${line.itemId}-${line.extras.join('-')}`}>
+                    <div>
+                      <strong>{line.name}</strong>
+                      <span>Quantity: {line.quantity}</span>
+                      {line.extras.length > 0 && (
+                        <small>
+                          Extras: {line.extras
+                            .map((extraId) => {
+                              const item = menuItems.find(
+                                (candidate) => candidate.id === line.itemId,
+                              )
+                              return item?.extras.find(
+                                (extra) => extra.id === extraId,
+                              )?.name
+                            })
+                            .filter(Boolean)
+                            .join(', ')}
+                        </small>
+                      )}
+                      {Object.entries(line.modifiers).length > 0 && (
+                        <small>
+                          {Object.entries(line.modifiers)
+                            .map(([key, value]) => `${key}: ${value}`)
+                            .join(' · ')}
+                        </small>
+                      )}
+                    </div>
+                    <strong>{formatNaira(line.lineTotalKobo)}</strong>
+                  </div>
+                ))}
+              </div>
+              <dl className="checkout-totals">
+                <div>
+                  <dt>Subtotal</dt>
+                  <dd>{formatNaira(quote.subtotalKobo)}</dd>
+                </div>
+                <div>
+                  <dt>Discount</dt>
+                  <dd>
+                    {quote.discountCode
+                      ? `-${formatNaira(quote.discountKobo)}`
+                      : formatNaira(0)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{fulfillment === 'delivery' ? 'Delivery fee' : 'Pickup fee'}</dt>
+                  <dd>{formatNaira(quote.deliveryFeeKobo)}</dd>
+                </div>
+                <div>
+                  <dt>Service fee</dt>
+                  <dd>{formatNaira(quote.serviceFeeKobo)}</dd>
+                </div>
+                <div className="final-total">
+                  <dt>Final total</dt>
+                  <dd>{formatNaira(quote.totalKobo)}</dd>
+                </div>
+              </dl>
+            </>
+          )}
+          {orderError && <p className="checkout-error" role="alert">{orderError}</p>}
+          <button
+            className="primary-button checkout-confirm"
+            type="submit"
+            disabled={!quote || quoteLoading || submitting}
+          >
+            {submitting ? 'Submitting…' : 'Confirm order'}
+          </button>
+          <small className="checkout-disclaimer">
+            Your order is validated by the server. No payment is processed by
+            this frontend.
+          </small>
+        </aside>
+      </form>
+    </section>
+  )
+}

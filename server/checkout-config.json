@@ -1,0 +1,24 @@
+{
+  "deliveryEnabled": true,
+  "pickupEnabled": true,
+  "scheduledEnabled": true,
+  "deliveryFeeKobo": 0,
+  "pickupFeeKobo": 0,
+  "serviceFeeKobo": 0,
+  "discountCodes": [
+    {
+      "code": "HAVEN10",
+      "percent": 10
+    }
+  ],
+  "paymentMethods": [
+    {
+      "id": "pay_on_delivery",
+      "label": "Pay on delivery"
+    },
+    {
+      "id": "pay_on_pickup",
+      "label": "Pay on pickup"
+    }
+  ]
+}

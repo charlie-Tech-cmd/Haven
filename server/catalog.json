@@ -1,0 +1,72 @@
+[
+  {
+    "id": 1,
+    "name": "Smoky party jollof",
+    "priceKobo": 480000,
+    "available": true,
+    "extras": [
+      { "id": "chicken", "name": "Grilled chicken", "priceKobo": 180000 },
+      { "id": "plantain", "name": "Fried plantain", "priceKobo": 90000 }
+    ],
+    "modifiers": [
+      { "id": "spice", "name": "Spice level", "options": ["Mild", "Medium", "Hot"] }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Sunday rice table",
+    "priceKobo": 1250000,
+    "available": true,
+    "extras": [
+      { "id": "extra-chicken", "name": "Extra chicken", "priceKobo": 250000 },
+      { "id": "extra-rice", "name": "Extra rice", "priceKobo": 120000 }
+    ],
+    "modifiers": [
+      { "id": "serves", "name": "Serves", "options": ["4 people", "6 people"] }
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Egusi & pounded yam",
+    "priceKobo": 620000,
+    "available": true,
+    "extras": [
+      { "id": "extra-meat", "name": "Extra meat", "priceKobo": 200000 }
+    ],
+    "modifiers": [
+      { "id": "swallow", "name": "Swallow", "options": ["Pounded yam", "Eba"] }
+    ]
+  },
+  {
+    "id": 4,
+    "name": "Office lunch box",
+    "priceKobo": 540000,
+    "available": true,
+    "extras": [
+      { "id": "drink", "name": "Soft drink", "priceKobo": 50000 }
+    ],
+    "modifiers": [
+      { "id": "protein", "name": "Protein", "options": ["Chicken", "Fish"] }
+    ]
+  },
+  {
+    "id": 5,
+    "name": "Celebration small chops",
+    "priceKobo": 850000,
+    "available": true,
+    "extras": [
+      { "id": "extra-tray", "name": "Extra tray", "priceKobo": 850000 }
+    ],
+    "modifiers": [
+      { "id": "mix", "name": "Tray mix", "options": ["Classic", "Vegetarian"] }
+    ]
+  },
+  {
+    "id": 6,
+    "name": "Chocolate celebration slice",
+    "priceKobo": 390000,
+    "available": true,
+    "extras": [],
+    "modifiers": []
+  }
+]
