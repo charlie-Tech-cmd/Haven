@@ -1,0 +1,114 @@
+export type CoreValue = {
+  id: string
+  title: string
+  description: string
+}
+
+export type BrandContent = {
+  mission: string
+  vision: string
+  values: CoreValue[]
+}
+
+export type AdminSettings = {
+  categories: string[]
+  optionalServices: {
+    promotions: boolean
+    giftMeals: boolean
+    reservations: boolean
+    catering: boolean
+  }
+  contact: {
+    email: string
+    phone: string
+    address: string
+    hours: string
+    serviceArea: string
+  }
+}
+
+export const defaultBrandContent: BrandContent = {
+  mission:
+    'Our mission is to serve delicious, quality meals with thoughtful service, creating satisfying food experiences that make every customer feel valued.',
+  vision:
+    'Our vision is to build Haven Kitchen Concept into a trusted and memorable food brand known for quality, satisfaction, hospitality, and meaningful connections with the people we serve.',
+  values: [
+    {
+      id: 'quality',
+      title: 'Quality',
+      description:
+        'We are committed to meals prepared with care and attention to quality.',
+    },
+    {
+      id: 'satisfaction',
+      title: 'Satisfaction',
+      description:
+        'We strive to make every customer experience satisfying and worthwhile.',
+    },
+    {
+      id: 'hospitality',
+      title: 'Hospitality',
+      description:
+        'We treat customers with warmth, respect, and genuine care.',
+    },
+    {
+      id: 'consistency',
+      title: 'Consistency',
+      description:
+        'We aim to deliver reliable food quality and service.',
+    },
+    {
+      id: 'integrity',
+      title: 'Integrity',
+      description:
+        'We communicate honestly and operate responsibly.',
+    },
+    {
+      id: 'innovation',
+      title: 'Innovation',
+      description:
+        'We continuously improve how we prepare, serve, and connect with our customers.',
+    },
+    {
+      id: 'community',
+      title: 'Community',
+      description:
+        'We believe food can bring people together and contribute positively to the community.',
+    },
+  ],
+}
+
+export const defaultSettings: AdminSettings = {
+  categories: ['Popular', 'Rice', 'Soups', 'Small chops', 'Desserts'],
+  optionalServices: {
+    promotions: false,
+    giftMeals: false,
+    reservations: false,
+    catering: false,
+  },
+  contact: {
+    email: '',
+    phone: '',
+    address: '',
+    hours: '',
+    serviceArea: 'Nigeria',
+  },
+}
+
+export const brandContentKey = 'haven-published-brand-content'
+export const settingsKey = 'haven-published-settings'
+export const draftBrandContentKey = 'haven-draft-brand-content'
+export const draftSettingsKey = 'haven-draft-settings'
+
+export function readStored<T>(key: string, fallback: T): T {
+  try {
+    const value = window.localStorage.getItem(key)
+    return value ? (JSON.parse(value) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export function writeStored<T>(key: string, value: T) {
+  window.localStorage.setItem(key, JSON.stringify(value))
+}

@@ -7,7 +7,6 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --page-bg: #fdfcf8;
 }
 
 * {
@@ -21,7 +20,14 @@ html {
 body {
   min-width: 320px;
   margin: 0;
-  background: var(--page-bg);
+  background: #fdfcf8;
+}
+
+button,
+a,
+input,
+textarea {
+  font: inherit;
 }
 
 button,
@@ -30,11 +36,14 @@ a {
 }
 
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
   outline: 3px solid rgba(200, 88, 53, 0.35);
   outline-offset: 3px;
 }
 
 img {
   display: block;
+  max-width: 100%;
 }
