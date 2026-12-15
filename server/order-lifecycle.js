@@ -9,6 +9,7 @@ export const statusLabels = {
   delivered: 'Delivered',
   ready_for_pickup: 'Ready for pickup',
   collected: 'Collected',
+  served: 'Served',
   cancelled: 'Cancelled',
   rejected: 'Rejected',
   refund_pending: 'Refund pending',
@@ -32,6 +33,14 @@ const pickupFlow = [
   'preparing',
   'ready_for_pickup',
   'collected',
+]
+
+const tableFlow = [
+  'order_placed',
+  'accepted',
+  'preparing',
+  'ready',
+  'served',
 ]
 
 const exceptionStatuses = [
@@ -100,7 +109,9 @@ export function canTransition(order, nextStatus) {
             status !== 'payment_confirmed' ||
             order.payment.provider !== 'manual',
         )
-      : pickupFlow
+      : order.fulfillment.type === 'pickup'
+        ? pickupFlow
+        : tableFlow
   const currentIndex = flow.indexOf(order.status)
   const nextIndex = flow.indexOf(nextStatus)
   if (currentIndex < 0 || nextIndex < 0) return false

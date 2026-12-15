@@ -1,6 +1,7 @@
 {
   "deliveryEnabled": true,
   "pickupEnabled": true,
+  "tableEnabled": false,
   "scheduledEnabled": true,
   "deliveryFeeKobo": 0,
   "pickupFeeKobo": 0,
@@ -21,6 +22,12 @@
       "id": "pay_on_pickup",
       "label": "Pay on pickup",
       "type": "cash"
+    },
+    {
+      "id": "pay_at_table",
+      "label": "Pay at table",
+      "type": "cash",
+      "tableOnly": true
     },
     {
       "id": "card",

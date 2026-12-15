@@ -23,6 +23,10 @@ This build includes:
 - Interactive order basket
 - Server-validated checkout with delivery, pickup, scheduling, customizations,
   extras, discounts, fees and authoritative kobo totals
+- QR menu, packaging, campaign, referral, loyalty and optional table QR
+  management with stable redirects, SVG/PNG downloads and print cards
+- Privacy-conscious QR analytics for raw scans, unique visitors, landing visits,
+  menu views, add-to-cart events, completed orders and attributed sales
 - Validated order lifecycle for delivery and pickup, explicit failure,
   cancellation, rejection and refund states
 - Live server order tracking with optional real rider tracking
@@ -63,6 +67,7 @@ receives provider secrets or card credentials.
 - `RESEND_API_KEY` and `HAVEN_NOTIFICATION_FROM` configure Resend.
 - `HAVEN_RIDER_TRACKING_URL` exposes live tracking only when a real
   tracking integration is configured.
+- `HAVEN_TABLE_QR_ENABLED=true` enables optional table QR ordering.
 - `HAVEN_PAYMENT_CALLBACK_URL` is the server callback base URL.
 - `HAVEN_FRONTEND_URL` is the frontend URL used after verified callbacks.
 

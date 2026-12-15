@@ -1924,6 +1924,265 @@ footer {
   }
 }
 
+.table-order-note {
+  max-width: 1152px;
+  margin: -45px auto 45px;
+  padding: 14px 18px;
+  border-left: 3px solid #c85835;
+  background: #f1eee6;
+  color: #61736d;
+  font-size: 12px;
+}
+
+.packaging-actions {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px 110px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.packaging-actions a,
+.packaging-actions button {
+  min-height: 210px;
+  padding: 25px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 1px solid #dbe2dc;
+  background: #fff;
+  color: #18332c;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.packaging-actions a:nth-child(even),
+.packaging-actions button {
+  background: #18332c;
+  color: #fff;
+}
+
+.packaging-actions span {
+  color: #c85835;
+  font-family: Georgia, serif;
+}
+
+.packaging-actions strong {
+  margin-top: auto;
+  font-family: Georgia, serif;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.packaging-actions small {
+  margin-top: 8px;
+  color: #61736d;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.packaging-actions a:nth-child(even) small,
+.packaging-actions button small {
+  color: #b8c6c1;
+}
+
+.feedback-section {
+  max-width: 650px;
+  margin: 0 auto;
+  padding: 0 24px 110px;
+}
+
+.feedback-section form {
+  padding: 30px;
+  display: grid;
+  gap: 15px;
+  border: 1px solid #dbe2dc;
+  background: #fff;
+}
+
+.feedback-section label {
+  display: grid;
+  gap: 7px;
+  color: #18332c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.feedback-section input,
+.feedback-section textarea {
+  padding: 12px;
+  border: 1px solid #cbd4ce;
+  background: #fff;
+  color: #18332c;
+}
+
+.feedback-section textarea {
+  min-height: 130px;
+  resize: vertical;
+}
+
+.feedback-section p {
+  margin: 0;
+  color: #61736d;
+  font-size: 12px;
+}
+
+.qr-admin-access,
+.qr-create-form {
+  margin-top: 20px;
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+  background: #f1eee6;
+}
+
+.qr-admin-access {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+}
+
+.qr-admin-access button,
+.qr-code-actions button {
+  padding: 10px 13px;
+  border: 1px solid #cbd4ce;
+  background: #fff;
+  color: #18332c;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.qr-create-form {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.qr-create-form .toggle-row,
+.qr-create-form .primary-button {
+  grid-column: 1 / -1;
+}
+
+.qr-admin-error {
+  padding: 12px;
+  background: #f8ded5;
+  color: #87351f;
+  font-size: 12px;
+}
+
+.qr-code-list {
+  margin-top: 25px;
+  display: grid;
+  gap: 15px;
+}
+
+.qr-code-list article {
+  padding: 20px;
+  border: 1px solid #dbe2dc;
+}
+
+.qr-code-list article > div:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.qr-code-list article span {
+  color: #c85835;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.qr-code-list h3 {
+  margin: 7px 0 4px;
+  color: #18332c;
+  font-family: Georgia, serif;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.qr-code-list small,
+.qr-code-list a {
+  color: #61736d;
+  font-size: 10px;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.qr-code-list label {
+  display: grid;
+  gap: 7px;
+  margin-top: 15px;
+  color: #18332c;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.qr-code-actions {
+  margin-top: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qr-report {
+  margin-top: 30px;
+}
+
+.qr-report h3 {
+  color: #18332c;
+  font-family: Georgia, serif;
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.qr-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.qr-report-grid article {
+  padding: 18px;
+  display: grid;
+  gap: 6px;
+  background: #f1eee6;
+}
+
+.qr-report-grid strong {
+  margin-bottom: 5px;
+  color: #18332c;
+  font-family: Georgia, serif;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.qr-report-grid span {
+  color: #61736d;
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .packaging-actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .qr-create-form,
+  .qr-report-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .packaging-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .qr-admin-access {
+    grid-template-columns: 1fr;
+  }
+}
+
 .detail-option {
   display: flex;
   align-items: center;

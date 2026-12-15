@@ -13,6 +13,10 @@ import {
   transitionOrder,
 } from './server/order-lifecycle.js'
 import { createNotificationProvider } from './server/notification-provider.js'
+import {
+  createQrManager,
+  parseCookies,
+} from './server/qr-module.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
@@ -23,10 +27,13 @@ const catalog = JSON.parse(
 const config = JSON.parse(
   readFileSync(join(root, 'server', 'checkout-config.json'), 'utf8'),
 )
+const tableEnabled = process.env.HAVEN_TABLE_QR_ENABLED === 'true'
+config.tableEnabled = tableEnabled
 const orders = new Map()
 const paymentReferences = new Map()
 const paymentEvents = new Map()
 const idempotentOrders = new Map()
+const feedbacks = new Map()
 const providerName = getConfiguredProviderName()
 const paymentProvider = createPaymentProvider(providerName)
 const notificationProvider = createNotificationProvider()
@@ -40,17 +47,20 @@ const callbackBaseUrl =
 const riderTrackingUrl = process.env.HAVEN_RIDER_TRACKING_URL
   ? process.env.HAVEN_RIDER_TRACKING_URL.replace(/\/$/, '')
   : ''
+const qrManager = createQrManager({
+  frontendUrl,
+  tableEnabled,
+})
 
 function providerMethodsAvailable() {
   return providerName !== 'manual' && paymentProvider.configured
 }
 
 function enabledPaymentMethods() {
-  return config.paymentMethods.filter((method) =>
-    method.type === 'cash'
-      ? true
-      : providerMethodsAvailable(),
-  )
+  return config.paymentMethods.filter((method) => {
+    if (method.tableOnly && !config.tableEnabled) return false
+    return method.type === 'cash' ? true : providerMethodsAvailable()
+  })
 }
 
 function queueOrderNotification(order, status) {
@@ -101,6 +111,71 @@ app.post(
 
 app.use(express.json({ limit: '100kb' }))
 
+app.get('/qr/:code', (request, response) => {
+  qrManager.redirect(request, response)
+})
+
+app.post('/api/analytics/qr-event', (request, response) => {
+  try {
+    const visitorId = qrManager.getVisitorId(request)
+    const recorded = qrManager.recordEvent({
+      event: request.body.event,
+      code: request.body.code,
+      eventId: request.body.eventId,
+      visitorId,
+    })
+
+    app.post('/api/feedback', (request, response) => {
+      const name =
+        typeof request.body.name === 'string'
+          ? request.body.name.trim()
+          : ''
+      const email =
+        typeof request.body.email === 'string'
+          ? request.body.email.trim()
+          : ''
+      const feedback =
+        typeof request.body.feedback === 'string'
+          ? request.body.feedback.trim()
+          : ''
+      const campaign =
+        typeof request.body.campaign === 'string'
+          ? request.body.campaign
+          : null
+      if (name.length < 2 || feedback.length < 5) {
+        response.status(400).json({
+          error: 'Enter a name and useful feedback.',
+        })
+        return
+      }
+      if (email && !email.includes('@')) {
+        response.status(400).json({
+          error: 'Enter a valid email address.',
+        })
+        return
+      }
+      const id = `FB-${randomUUID().slice(0, 8).toUpperCase()}`
+      feedbacks.set(id, {
+        id,
+        name,
+        email,
+        feedback,
+        campaign,
+        receivedAt: new Date().toISOString(),
+      })
+      response.status(201).json({ feedbackId: id })
+    })
+    response.json({ recorded })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'QR analytics event could not be recorded.',
+    })
+  }
+})
+
 class ValidationError extends Error {
   constructor(message, code = 'validation') {
     super(message)
@@ -114,18 +189,25 @@ function publicConfig() {
     deliveryEnabled: config.deliveryEnabled,
     pickupEnabled: config.pickupEnabled,
     scheduledEnabled: config.scheduledEnabled,
+    tableEnabled: config.tableEnabled,
     paymentMethods: enabledPaymentMethods().map((method) => ({
       id: method.id,
       label: method.label,
       type: method.type,
       providerMethod: method.providerMethod,
+      tableOnly: method.tableOnly === true,
     })),
   }
 }
 
 function validateFulfillment(fulfillment) {
-  if (!fulfillment || !['delivery', 'pickup'].includes(fulfillment.type)) {
-    throw new ValidationError('Choose a valid delivery or pickup service.')
+  if (
+    !fulfillment ||
+    !['delivery', 'pickup', 'table'].includes(fulfillment.type)
+  ) {
+    throw new ValidationError(
+      'Choose a valid delivery, pickup or table service.',
+    )
   }
   if (
     fulfillment.type === 'delivery' &&
@@ -138,6 +220,19 @@ function validateFulfillment(fulfillment) {
     !config.pickupEnabled
   ) {
     throw new ValidationError('Pickup is not currently enabled.')
+  }
+  if (
+    fulfillment.type === 'table' &&
+    !config.tableEnabled
+  ) {
+    throw new ValidationError('Table ordering is not currently enabled.')
+  }
+  if (
+    fulfillment.type === 'table' &&
+    (typeof fulfillment.tableId !== 'string' ||
+      fulfillment.tableId.trim().length < 1)
+  ) {
+    throw new ValidationError('A valid table identifier is required.')
   }
   if (fulfillment.scheduledAt) {
     if (!config.scheduledEnabled) {
@@ -275,7 +370,9 @@ function buildQuote(body) {
   const deliveryFeeKobo =
     body.fulfillment.type === 'delivery'
       ? config.deliveryFeeKobo
-      : config.pickupFeeKobo
+      : body.fulfillment.type === 'pickup'
+        ? config.pickupFeeKobo
+        : 0
   const serviceFeeKobo = config.serviceFeeKobo
   const totalKobo =
     subtotalKobo - discountKobo + deliveryFeeKobo + serviceFeeKobo
@@ -437,6 +534,82 @@ function requireAdmin(request, response, next) {
   next()
 }
 
+app.get('/api/qr/admin/codes', requireAdmin, (_request, response) => {
+  response.json({ codes: qrManager.list() })
+})
+
+app.post('/api/qr/admin/codes', requireAdmin, (request, response) => {
+  try {
+    const record = qrManager.create(request.body)
+    response.status(201).json({ code: record })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'QR code could not be created.',
+    })
+  }
+})
+
+app.patch('/api/qr/admin/codes/:id', requireAdmin, (request, response) => {
+  try {
+    const record = qrManager.update(request.params.id, request.body)
+    response.json({ code: record })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'QR code could not be updated.',
+    })
+  }
+})
+
+app.get('/api/qr/admin/codes/:id/svg', requireAdmin, async (request, response) => {
+  try {
+    const svg = await qrManager.svg(request.params.id)
+    response
+      .type('image/svg+xml')
+      .set(
+        'Content-Disposition',
+        `attachment; filename="${request.params.id}.svg"`,
+      )
+      .send(svg)
+  } catch (error) {
+    response.status(404).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'QR SVG could not be generated.',
+    })
+  }
+})
+
+app.get('/api/qr/admin/codes/:id/png', requireAdmin, async (request, response) => {
+  try {
+    const png = await qrManager.png(request.params.id)
+    response
+      .type('image/png')
+      .set(
+        'Content-Disposition',
+        `attachment; filename="${request.params.id}.png"`,
+      )
+      .send(png)
+  } catch (error) {
+    response.status(404).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'QR PNG could not be generated.',
+    })
+  }
+})
+
+app.get('/api/qr/admin/report', requireAdmin, (_request, response) => {
+  response.json({ report: qrManager.report() })
+})
+
 app.get('/api/checkout/config', (_request, response) => {
   response.json(publicConfig())
 })
@@ -481,6 +654,10 @@ app.post('/api/checkout/order', async (request, response) => {
     const paymentMethod = getPaymentMethod(
       request.body.customer.paymentMethod,
     )
+    const campaignCode = parseCookies(request.headers.cookie).haven_campaign
+    const campaignRecord = campaignCode
+      ? qrManager.getByCode(campaignCode)
+      : null
     const reference = `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
     const order = {
       orderId,
@@ -503,6 +680,12 @@ app.post('/api/checkout/order', async (request, response) => {
         authorizationUrl: '',
         verifiedAt: null,
       },
+      campaign: campaignRecord
+        ? {
+            code: campaignRecord.code,
+            campaignId: campaignRecord.campaignId,
+          }
+        : null,
       riderTrackingUrl: riderTrackingUrl
         ? riderTrackingUrl.includes('{orderId}')
           ? riderTrackingUrl.replace('{orderId}', orderId)
@@ -528,6 +711,13 @@ app.post('/api/checkout/order', async (request, response) => {
 
     orders.set(orderId, order)
     paymentReferences.set(order.payment.reference, order)
+    if (campaignRecord) {
+      qrManager.recordOrder({
+        code: campaignRecord.code,
+        orderId,
+        amountKobo: quote.totalKobo,
+      })
+    }
     if (idempotencyKey) {
       idempotentOrders.set(idempotencyKey, {
         requestHash,
@@ -587,6 +777,7 @@ app.post(
           'delivered',
           'ready_for_pickup',
           'collected',
+          'served',
           'cancelled',
           'rejected',
         ]

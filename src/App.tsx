@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import {
   BrowserRouter,
   Link,
@@ -73,6 +74,26 @@ function formatNaira(priceKobo: number) {
     currency: 'NGN',
     maximumFractionDigits: 0,
   }).format(priceKobo / 100)
+}
+
+function currentCampaignCode() {
+  return new URLSearchParams(window.location.search).get('campaign')
+}
+
+function trackQrEvent(
+  event: 'landing' | 'menu_view' | 'add_to_cart',
+  code = currentCampaignCode(),
+) {
+  if (!code) return
+  void fetch('/api/analytics/qr-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      event,
+      code,
+      eventId: crypto.randomUUID(),
+    }),
+  }).catch(() => undefined)
 }
 
 function ScrollToTop() {
@@ -431,6 +452,8 @@ function MenuPage({
   menuItems: MenuItem[]
   onAdd: CartAdd
 }) {
+  const location = useLocation()
+  const tableId = new URLSearchParams(location.search).get('table')
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
   const [maxPrice, setMaxPrice] = useState(15000)
@@ -440,6 +463,9 @@ function MenuPage({
   const [favorites, setFavorites] = useState<number[]>(() =>
     readStored(favoritesKey, []),
   )
+  useEffect(() => {
+    trackQrEvent('menu_view')
+  }, [])
   const visible = useMemo(() => {
     const result = menuItems.filter((item) => {
       const matchesSearch = `${item.name} ${item.description}`
@@ -482,6 +508,12 @@ function MenuPage({
         title="Choose what calls to you."
         description="Familiar favourites and thoughtful plates, prepared fresh for your next moment."
       />
+      {tableId && (
+        <p className="table-order-note" role="status">
+          Table <strong>{tableId}</strong> identified. Table ordering is
+          available only when Haven has enabled dine-in service.
+        </p>
+      )}
       <section className="content-section">
         <div className="menu-filter-panel">
           <label>
@@ -909,6 +941,154 @@ function FAQPage() {
             <p>{item.answer}</p>
           </details>
         ))}
+      </section>
+    </>
+  )
+}
+
+function PackagingLanding() {
+  const campaign = currentCampaignCode()
+  useEffect(() => {
+    trackQrEvent('landing')
+  }, [])
+
+  async function shareHaven() {
+    const shareData = {
+      title: 'Haven Kitchen Concept',
+      text: 'Discover Haven — where Taste meet satisfaction',
+      url: window.location.origin,
+    }
+    if (navigator.share) {
+      await navigator.share(shareData)
+      return
+    }
+    await navigator.clipboard.writeText(shareData.url)
+  }
+
+  return (
+    <>
+      <PageHero
+        kicker="From your Haven packaging"
+        title="Your next Haven moment starts here."
+        description="Order again, explore something new, share feedback or discover an eligible reward."
+      />
+      <section className="packaging-actions">
+        <Link to="/account">
+          <span>01</span>
+          <strong>Order Again</strong>
+          <small>Use your saved Haven account where available.</small>
+        </Link>
+        <Link to={`/menu${campaign ? `?campaign=${encodeURIComponent(campaign)}` : ''}`}>
+          <span>02</span>
+          <strong>Explore New Meals</strong>
+          <small>Browse the complete Haven menu.</small>
+        </Link>
+        <Link to={`/feedback${campaign ? `?campaign=${encodeURIComponent(campaign)}` : ''}`}>
+          <span>03</span>
+          <strong>Leave Feedback</strong>
+          <small>Tell Haven about your experience.</small>
+        </Link>
+        <Link to="/moments">
+          <span>04</span>
+          <strong>View Haven Moments</strong>
+          <small>Find food for the occasion.</small>
+        </Link>
+        <Link to="/account">
+          <span>05</span>
+          <strong>Eligible Rewards</strong>
+          <small>View rewards recorded for your profile.</small>
+        </Link>
+        <button type="button" onClick={() => void shareHaven()}>
+          <span>06</span>
+          <strong>Share Haven</strong>
+          <small>Send Haven to someone you know.</small>
+        </button>
+      </section>
+    </>
+  )
+}
+
+function FeedbackPage() {
+  const campaign = currentCampaignCode()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSubmitting(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          email,
+          feedback,
+          campaign,
+        }),
+      })
+      const result = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Feedback could not be submitted.')
+      }
+      setNotice('Thank you. Your feedback was received by Haven.')
+      setFeedback('')
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Feedback could not be submitted.',
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <>
+      <PageHero
+        kicker="Leave feedback"
+        title="Tell Haven about your experience."
+        description="Share useful feedback with Haven Kitchen Concept."
+      />
+      <section className="feedback-section">
+        <form onSubmit={submit}>
+          <label>
+            Name
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Email (optional)
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          <label>
+            Feedback
+            <textarea
+              value={feedback}
+              onChange={(event) => setFeedback(event.target.value)}
+              required
+            />
+          </label>
+          <button className="primary-button" type="submit" disabled={submitting}>
+            {submitting ? 'Sending…' : 'Send feedback'}
+          </button>
+          {notice && <p role="status">{notice}</p>}
+          {error && <p role="alert">{error}</p>}
+        </form>
       </section>
     </>
   )
@@ -1387,6 +1567,410 @@ function OptionalServicePage({
         <Link className="primary-button" to="/contact">Contact Haven</Link>
       </section>
     </>
+  )
+}
+
+type QrRecord = {
+  id: string
+  code: string
+  label: string
+  purpose: string
+  destination: string
+  campaignId: string
+  placement: string
+  tableId: string | null
+  active: boolean
+  stableUrl: string
+}
+
+type QrReport = {
+  id: string
+  code: string
+  label: string
+  campaignId: string
+  placement: string
+  active: boolean
+  rawScans: number
+  uniqueVisitors: number
+  landingVisits: number
+  menuViews: number
+  addToCartEvents: number
+  completedOrders: number
+  identifiedCustomers: number
+  attributedSalesKobo: number
+}
+
+function QrAdminPanel() {
+  const [token, setToken] = useState('')
+  const [codes, setCodes] = useState<QrRecord[]>([])
+  const [report, setReport] = useState<QrReport[]>([])
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({
+    label: '',
+    purpose: 'Packaging',
+    destination: '/packaging',
+    campaignId: '',
+    placement: '',
+    tableId: '',
+    active: true,
+  })
+
+  async function loadData() {
+    setError('')
+    setNotice('')
+    try {
+      const headers = { 'x-haven-admin-token': token }
+      const [codesResponse, reportResponse] = await Promise.all([
+        fetch('/api/qr/admin/codes', { headers }),
+        fetch('/api/qr/admin/report', { headers }),
+      ])
+      const codesResult = (await codesResponse.json()) as {
+        error?: string
+        codes?: QrRecord[]
+      }
+      const reportResult = (await reportResponse.json()) as {
+        error?: string
+        report?: QrReport[]
+      }
+      if (!codesResponse.ok || !reportResponse.ok) {
+        throw new Error(
+          codesResult.error ??
+            reportResult.error ??
+            'QR administration access was denied.',
+        )
+      }
+      setCodes(codesResult.codes ?? [])
+      setReport(reportResult.report ?? [])
+      setNotice('QR campaigns loaded.')
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'QR campaigns could not be loaded.',
+      )
+    }
+  }
+
+  async function createCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch('/api/qr/admin/codes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-haven-admin-token': token,
+        },
+        body: JSON.stringify(form),
+      })
+      const result = (await response.json()) as {
+        error?: string
+        code?: QrRecord
+      }
+      if (!response.ok || !result.code) {
+        throw new Error(result.error ?? 'QR code could not be created.')
+      }
+      setCodes((current) => [...current, result.code as QrRecord])
+      setNotice(`QR code ${result.code.code} created.`)
+      setForm((current) => ({ ...current, label: '', campaignId: '', tableId: '' }))
+      await loadData()
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'QR code could not be created.',
+      )
+    }
+  }
+
+  async function updateCode(id: string, patch: Partial<QrRecord>) {
+    setError('')
+    try {
+      const response = await fetch(`/api/qr/admin/codes/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-haven-admin-token': token,
+        },
+        body: JSON.stringify(patch),
+      })
+      const result = (await response.json()) as {
+        error?: string
+        code?: QrRecord
+      }
+      if (!response.ok || !result.code) {
+        throw new Error(result.error ?? 'QR code could not be updated.')
+      }
+      setCodes((current) =>
+        current.map((code) => (code.id === id ? result.code as QrRecord : code)),
+      )
+      setNotice('QR code updated.')
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'QR code could not be updated.',
+      )
+    }
+  }
+
+  async function downloadQr(id: string, format: 'png' | 'svg') {
+    setError('')
+    try {
+      const response = await fetch(
+        `/api/qr/admin/codes/${id}/${format}`,
+        { headers: { 'x-haven-admin-token': token } },
+      )
+      if (!response.ok) {
+        const result = (await response.json()) as { error?: string }
+        throw new Error(result.error ?? 'QR download failed.')
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${id}.${format}`
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'QR download failed.',
+      )
+    }
+  }
+
+  async function printCard(id: string, label: string) {
+    setError('')
+    try {
+      const response = await fetch(`/api/qr/admin/codes/${id}/svg`, {
+        headers: { 'x-haven-admin-token': token },
+      })
+      if (!response.ok) throw new Error('Print card could not be generated.')
+      const svg = await response.text()
+      const printWindow = window.open('', '_blank')
+      if (!printWindow) throw new Error('The print window was blocked.')
+      printWindow.document.write(`
+        <!doctype html>
+        <html><head><title>${label} — Haven QR card</title></head>
+        <body style="font-family:Arial,sans-serif;text-align:center;padding:40px">
+          <h1 style="color:#18332c">Haven Kitchen Concept</h1>
+          <div style="width:300px;margin:30px auto">${svg}</div>
+          <h2>${label}</h2>
+          <p>where Taste meet satisfaction</p>
+          <script>window.onload=()=>window.print()</script>
+        </body></html>
+      `)
+      printWindow.document.close()
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Print card could not be generated.',
+      )
+    }
+  }
+
+  return (
+    <div className="admin-panel qr-admin-panel">
+      <h2>QR management</h2>
+      <p>
+        Generate stable, managed redirects. The server validates destinations
+        and keeps analytics separate from private order details.
+      </p>
+      <div className="qr-admin-access">
+        <label>
+          Server admin token
+          <input
+            type="password"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+          />
+        </label>
+        <button type="button" onClick={() => void loadData()}>
+          Load QR campaigns
+        </button>
+      </div>
+
+      <form className="qr-create-form" onSubmit={createCode}>
+        <label>
+          Label
+          <input
+            value={form.label}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, label: event.target.value }))
+            }
+            required
+          />
+        </label>
+        <label>
+          Purpose
+          <select
+            value={form.purpose}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, purpose: event.target.value }))
+            }
+          >
+            <option>QR Menu</option>
+            <option>Packaging</option>
+            <option>Campaign</option>
+            <option>Referral</option>
+            <option>Loyalty</option>
+            <option>Table</option>
+          </select>
+        </label>
+        <label>
+          Destination
+          <input
+            value={form.destination}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                destination: event.target.value,
+              }))
+            }
+            required
+          />
+        </label>
+        <label>
+          Campaign identifier
+          <input
+            value={form.campaignId}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                campaignId: event.target.value,
+              }))
+            }
+            required
+          />
+        </label>
+        <label>
+          Placement
+          <input
+            value={form.placement}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                placement: event.target.value,
+              }))
+            }
+            required
+          />
+        </label>
+        <label>
+          Table identifier
+          <input
+            value={form.tableId}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                tableId: event.target.value,
+              }))
+            }
+            placeholder="Required for table QR"
+          />
+        </label>
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            checked={form.active}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                active: event.target.checked,
+              }))
+            }
+          />
+          Active
+        </label>
+        <button className="primary-button" type="submit">
+          Generate QR
+        </button>
+      </form>
+
+      {notice && <p className="admin-notice" role="status">{notice}</p>}
+      {error && <p className="qr-admin-error" role="alert">{error}</p>}
+
+      <div className="qr-code-list">
+        {codes.map((code) => (
+          <article key={code.id}>
+            <div>
+              <span>{code.purpose}</span>
+              <h3>{code.label}</h3>
+              <small>{code.campaignId} · {code.placement}</small>
+              <a href={code.stableUrl} target="_blank" rel="noreferrer">
+                {code.stableUrl}
+              </a>
+            </div>
+            <label>
+              Managed destination
+              <input
+                value={code.destination}
+                onChange={(event) =>
+                  setCodes((current) =>
+                    current.map((candidate) =>
+                      candidate.id === code.id
+                        ? { ...candidate, destination: event.target.value }
+                        : candidate,
+                    ),
+                  )
+                }
+                onBlur={() =>
+                  void updateCode(code.id, { destination: code.destination })
+                }
+              />
+            </label>
+            <div className="qr-code-actions">
+              <button
+                type="button"
+                onClick={() =>
+                  void updateCode(code.id, { active: !code.active })
+                }
+              >
+                {code.active ? 'Deactivate' : 'Activate'}
+              </button>
+              <button type="button" onClick={() => void downloadQr(code.id, 'png')}>
+                PNG
+              </button>
+              <button type="button" onClick={() => void downloadQr(code.id, 'svg')}>
+                SVG
+              </button>
+              <button type="button" onClick={() => void printCard(code.id, code.label)}>
+                Print card
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {report.length > 0 && (
+        <div className="qr-report">
+          <h3>QR analytics</h3>
+          <div className="qr-report-grid">
+            {report.map((item) => (
+              <article key={item.id}>
+                <strong>{item.label}</strong>
+                <span>Raw scans: {item.rawScans}</span>
+                <span>Unique visitors: {item.uniqueVisitors}</span>
+                <span>Landing visits: {item.landingVisits}</span>
+                <span>Menu views: {item.menuViews}</span>
+                <span>Add-to-cart: {item.addToCartEvents}</span>
+                <span>Completed orders: {item.completedOrders}</span>
+                <span>Identified customers: {item.identifiedCustomers}</span>
+                <span>
+                  Attributed sales:{' '}
+                  {formatNaira(item.attributedSalesKobo)}
+                </span>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -2203,6 +2787,7 @@ function AdminDashboard({
           </label>
         ))}
       </div>
+      <QrAdminPanel />
     </section>
   )
 }
@@ -2223,6 +2808,8 @@ function CartDrawer({
   onRemove: (entry: CartEntry) => void
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
+  const tableId = new URLSearchParams(location.search).get('table')
   const total = cart.reduce((sum, entry) => {
     const item = menuItems.find((meal) => meal.id === entry.id)
     const extraTotal = entry.extras.reduce((sumExtra, extraId) => {
@@ -2319,7 +2906,11 @@ function CartDrawer({
                 type="button"
                 onClick={() => {
                   onClose()
-                  navigate('/checkout')
+                  navigate(
+                    tableId
+                      ? `/checkout?table=${encodeURIComponent(tableId)}`
+                      : '/checkout',
+                  )
                 }}
               >
                 Proceed to checkout
@@ -2362,6 +2953,7 @@ function AppShell() {
   ) {
     const item = menuItems.find((candidate) => candidate.id === id)
     if (!item?.available) return
+    trackQrEvent('add_to_cart')
     const entry: CartEntry = { id, quantity: 1, extras, modifiers }
     const key = cartEntryKey(entry)
     setCart((current) =>
@@ -2409,6 +3001,8 @@ function AppShell() {
           <Route path="/values" element={<BrandPage type="values" brand={brand} />} />
           <Route path="/contact" element={<ContactPage settings={settings} />} />
           <Route path="/faq" element={<FAQPage />} />
+          <Route path="/packaging" element={<PackagingLanding />} />
+          <Route path="/feedback" element={<FeedbackPage />} />
           <Route path="/track-order" element={<TrackingPage />} />
           <Route path="/account" element={
             <AccountPage

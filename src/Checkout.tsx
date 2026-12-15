@@ -7,6 +7,7 @@ type CheckoutConfig = {
   deliveryEnabled: boolean
   pickupEnabled: boolean
   scheduledEnabled: boolean
+  tableEnabled: boolean
   paymentMethods: Array<{
     id: string
     label: string
@@ -70,9 +71,14 @@ export function CheckoutPage({
   const [configError, setConfigError] = useState('')
   const [quote, setQuote] = useState<CheckoutQuote | null>(null)
   const [quoteError, setQuoteError] = useState('')
-  const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>(
-    'delivery',
+  const tableParam = useMemo(
+    () => new URLSearchParams(window.location.search).get('table'),
+    [],
   )
+  const [fulfillment, setFulfillment] = useState<
+    'delivery' | 'pickup' | 'table'
+  >(tableParam ? 'table' : 'delivery')
+  const [tableId, setTableId] = useState(tableParam ?? '')
   const [scheduledAt, setScheduledAt] = useState('')
   const [discountInput, setDiscountInput] = useState('')
   const [discountCode, setDiscountCode] = useState('')
@@ -121,6 +127,9 @@ export function CheckoutPage({
         if (!nextConfig.deliveryEnabled && nextConfig.pickupEnabled) {
           setFulfillment('pickup')
         }
+        if (nextConfig.tableEnabled && tableParam) {
+          setFulfillment('table')
+        }
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
@@ -131,7 +140,7 @@ export function CheckoutPage({
         )
       })
     return () => controller.abort()
-  }, [])
+  }, [tableParam])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -177,6 +186,7 @@ export function CheckoutPage({
         fulfillment: {
           type: fulfillment,
           scheduledAt: scheduledAt || null,
+          tableId: fulfillment === 'table' ? tableId : undefined,
         },
         discountCode,
       }),
@@ -204,7 +214,15 @@ export function CheckoutPage({
         )
       })
     return () => controller.abort()
-  }, [cart.length, config, discountCode, fulfillment, requestItems, scheduledAt])
+  }, [
+    cart.length,
+    config,
+    discountCode,
+    fulfillment,
+    requestItems,
+    scheduledAt,
+    tableId,
+  ])
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -224,6 +242,7 @@ export function CheckoutPage({
           fulfillment: {
             type: fulfillment,
             scheduledAt: scheduledAt || null,
+            tableId: fulfillment === 'table' ? tableId : undefined,
           },
           discountCode,
           customer: {
@@ -355,6 +374,17 @@ export function CheckoutPage({
                   Pickup
                 </label>
               )}
+              {config?.tableEnabled && (
+                <label>
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    checked={fulfillment === 'table'}
+                    onChange={() => setFulfillment('table')}
+                  />
+                  Table order
+                </label>
+              )}
             </div>
             {config?.scheduledEnabled && (
               <label>
@@ -365,6 +395,16 @@ export function CheckoutPage({
                   onChange={(event) => setScheduledAt(event.target.value)}
                 />
                 <small>Leave blank for the earliest available time.</small>
+              </label>
+            )}
+            {fulfillment === 'table' && (
+              <label>
+                Table identifier
+                <input
+                  value={tableId}
+                  onChange={(event) => setTableId(event.target.value)}
+                  required
+                />
               </label>
             )}
           </fieldset>
