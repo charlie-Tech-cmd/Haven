@@ -188,6 +188,59 @@ test('administrative changes persist and reservations remain disabled by default
   assert.equal(restored.getSite().site.brand.mission, 'Mission')
 })
 
+test('customer policies require complete content before publication', (t) => {
+  const { manager } = createManager(t)
+  const current = manager.getSite()
+  const policies = {
+    published: true,
+    ordering: 'Orders are accepted after server confirmation.',
+    cancellations: 'Contact Haven to request a cancellation.',
+    delivery: 'Verified delivery details are shown at checkout.',
+    refunds: 'Refunds are reviewed against order and payment status.',
+    privacy: 'Customer information is used for stated order purposes.',
+    feedback: 'Feedback is reviewed by authorized Haven staff.',
+  }
+  assert.throws(
+    () =>
+      manager.updateSite({
+        ...current,
+        site: {
+          ...current.site,
+          policies: { ...policies, feedback: '' },
+        },
+      }),
+    /all policy sections must be completed/i,
+  )
+
+  const updated = manager.updateSite({
+    ...current,
+    site: { ...current.site, policies },
+  })
+  assert.deepEqual(updated.site.policies, policies)
+})
+
+test('WhatsApp contact must be a phone number', (t) => {
+  const { manager } = createManager(t)
+  const current = manager.getSite()
+  assert.throws(
+    () =>
+      manager.updateSite({
+        ...current,
+        site: {
+          ...current.site,
+          settings: {
+            ...current.site.settings,
+            contact: {
+              ...current.site.settings.contact,
+              whatsapp: 'https://example.com',
+            },
+          },
+        },
+      }),
+    /WhatsApp contact must be a phone number/i,
+  )
+})
+
 test('an unset administrator token never authenticates an empty token', (t) => {
   const { filePath, staffFilePath, initialState } = createManager(t, {
     adminToken: '',

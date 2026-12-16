@@ -17,7 +17,13 @@ This build includes:
 - Optional promotions, gift meals, reservations and catering routes controlled
   by administrator settings
 - An editable administration dashboard for mission, vision, core values,
-  display order, menu categories, optional services and verified contact details
+  display order, menu categories, optional services, verified contact details,
+  social links and customer policies
+- A Contact Haven page with telephone, email, service area, address, opening
+  hours, configured WhatsApp and social links, plus ordering, cancellation,
+  delivery, refund, privacy and feedback policies
+- A warm cream, deep green and earthy accent design system, food-led imagery,
+  responsive layouts, readable cards and reduced-motion support
 - Haven Moments discovery cards
 - Filterable restaurant menu
 - Interactive order basket
@@ -56,14 +62,21 @@ This build includes:
 - Business story and official brand footer
 - Restaurant structured metadata
 
-The administration dashboard currently stores drafts and published settings
-in browser local storage. Customer preferences also remain on the current
-device. The checkout API validates prices, availability, extras, modifiers,
-discounts and fees on the server and ignores client-submitted totals.
+Administration drafts remain on the current device. Publishing Haven content
+requires the owner access token and stores the approved content on the server
+under `HAVEN_DATA_DIR`. Customer preferences remain on the current device. The
+checkout API validates prices, availability, extras, modifiers, discounts and
+fees on the server and ignores client-submitted totals.
 
 Production use requires authenticated administration, a durable backend,
 secure account handling, live order history, persistent order storage and
 payment integration.
+
+Published customer policies are hidden from public API and SEO output until an
+owner explicitly marks all required policy sections current. The supplied
+policy wording is a draft and should receive business and privacy/legal review
+before publication. Contact details and social links are not prefilled with
+invented business information.
 
 Gift/group records, rewards consent profiles and the rewards ledger are stored
 as local JSON files under `server/data` by default. Set `HAVEN_DATA_DIR` to use
@@ -80,12 +93,18 @@ receives provider secrets or card credentials.
 - `HAVEN_PAYMENT_PROVIDER` selects the provider.
 - `PAYSTACK_SECRET_KEY` enables Paystack card and bank methods.
 - `FLUTTERWAVE_SECRET_KEY` and `FLUTTERWAVE_WEBHOOK_HASH` enable Flutterwave.
-- `HAVEN_ADMIN_TOKEN` protects reconciliation and refund endpoints.
+- `HAVEN_ADMIN_TOKEN` is the owner access token for protected administration,
+  payment reconciliation and refund operations.
 - `HAVEN_NOTIFICATION_PROVIDER=resend` enables status email notifications.
 - `RESEND_API_KEY` and `HAVEN_NOTIFICATION_FROM` configure Resend.
 - `HAVEN_RIDER_TRACKING_URL` exposes live tracking only when a real
   tracking integration is configured.
 - `HAVEN_TABLE_QR_ENABLED=true` enables optional table QR ordering.
+- `HAVEN_RESERVATIONS_ENABLED=true` enables the reservation setting only when
+  table QR ordering is also enabled. Both remain disabled by default. Dine-in
+  has not been confirmed for Haven; enabling these flags alone does not provide
+  reservation availability, table assignment or online reservation
+  confirmation.
 - `HAVEN_PAYMENT_CALLBACK_URL` is the server callback base URL.
 - `HAVEN_FRONTEND_URL` is the frontend URL used after verified callbacks.
 - `HAVEN_DATA_DIR` selects the private directory for persisted gift, group,

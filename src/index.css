@@ -1,9 +1,18 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 
 :root {
+  --haven-cream: #fdfcf8;
+  --haven-forest: #18332c;
+  --haven-earth: #c85835;
+  --haven-natural: #f5bd63;
+  --haven-ink: #263a34;
+  --haven-muted: #61736d;
+  --haven-border: #dbe2dc;
+  --haven-surface: #fff;
+  --haven-shadow: 0 18px 48px rgba(24, 51, 44, 0.08);
   font-family: 'DM Sans', Arial, sans-serif;
-  color: #18332c;
-  background: #fdfcf8;
+  color: var(--haven-forest);
+  background: var(--haven-cream);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -20,7 +29,7 @@ html {
 body {
   min-width: 320px;
   margin: 0;
-  background: #fdfcf8;
+  background: var(--haven-cream);
 }
 
 button,

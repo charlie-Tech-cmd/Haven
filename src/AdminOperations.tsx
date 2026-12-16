@@ -980,7 +980,11 @@ function ReservationsModule() {
 export function AdminOperationsDashboard({
   renderContentModule,
 }: {
-  renderContentModule: (module: ModuleId, token: string) => ReactNode
+  renderContentModule: (
+    module: ModuleId,
+    token: string,
+    isOwner: boolean,
+  ) => ReactNode
 }) {
   const [token, setToken] = useState(
     () => sessionStorage.getItem('haven-admin-token') ?? '',
@@ -1068,7 +1072,11 @@ export function AdminOperationsDashboard({
       case 'reservations':
         return <ReservationsModule />
       default:
-        return renderContentModule(activeModule, token)
+        return renderContentModule(
+          activeModule,
+          token,
+          Boolean(session?.isOwner),
+        )
     }
   }
 

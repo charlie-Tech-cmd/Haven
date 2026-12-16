@@ -111,7 +111,7 @@ export const defaultSettings: AdminSettings = {
     phone: '',
     address: '',
     hours: '',
-    serviceArea: 'Nigeria',
+    serviceArea: '',
     whatsapp: '',
   },
   socialLinks: {
@@ -123,12 +123,18 @@ export const defaultSettings: AdminSettings = {
 
 export const defaultSitePolicies: SitePolicies = {
   published: false,
-  ordering: '',
-  cancellations: '',
-  delivery: '',
-  refunds: '',
-  privacy: '',
-  feedback: '',
+  ordering:
+    'Orders are accepted only when the ordering service confirms them. Prices and availability may change until an order is confirmed.',
+  cancellations:
+    'Contact Haven as soon as possible to request a cancellation. A request is not confirmed until Haven responds.',
+  delivery:
+    'Delivery areas, fees and timing are shown only when verified and available for the delivery address.',
+  refunds:
+    'Refund requests are reviewed against the payment and order status. Processing times depend on the payment provider.',
+  privacy:
+    'Haven should collect only information needed for a stated purpose. Customers may request access, correction or deletion where applicable. This draft must be reviewed for applicable Nigerian privacy requirements before launch.',
+  feedback:
+    'Feedback is used to review service quality and respond to customer concerns. Do not include payment-card or other sensitive information in feedback.',
 }
 
 export const defaultPageMetadata: Record<string, PageMetadata> = {}
@@ -137,6 +143,7 @@ export const brandContentKey = 'haven-published-brand-content'
 export const settingsKey = 'haven-published-settings'
 export const draftBrandContentKey = 'haven-draft-brand-content'
 export const draftSettingsKey = 'haven-draft-settings'
+export const draftPoliciesKey = 'haven-draft-site-policies'
 
 export function readStored<T>(key: string, fallback: T): T {
   try {

@@ -18,7 +18,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: #18332c;
+  color: var(--haven-forest);
   text-decoration: none;
 }
 
@@ -28,8 +28,8 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #18332c;
-  color: #f5bd63;
+  background: var(--haven-forest);
+  color: var(--haven-natural);
   font-family: Georgia, serif;
   font-size: 24px;
   font-weight: 700;
@@ -129,7 +129,7 @@
 .hero-copy h1 {
   max-width: 620px;
   margin: 22px 0;
-  color: #18332c;
+  color: var(--haven-forest);
   font-family: Georgia, serif;
   font-size: clamp(58px, 6.3vw, 84px);
   font-weight: 500;
@@ -138,7 +138,7 @@
 }
 
 .hero-copy h1 em {
-  color: #c85835;
+  color: var(--haven-earth);
   font-weight: 500;
 }
 
@@ -165,7 +165,7 @@
   padding: 15px 21px;
   border: 0;
   border-radius: 4px;
-  background: #18332c;
+  background: var(--haven-forest);
   color: #fff;
   font-size: 13px;
   font-weight: 700;
@@ -174,7 +174,7 @@
 }
 
 .primary-button:hover {
-  background: #c85835;
+  background: var(--haven-earth);
 }
 
 .secondary-button {
@@ -787,7 +787,7 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  color: #18332c;
+  color: var(--haven-forest);
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -1102,6 +1102,14 @@
   gap: 70px;
 }
 
+.contact-grid > div {
+  padding: 34px;
+  border: 1px solid var(--haven-border);
+  border-radius: 12px;
+  background: var(--haven-surface);
+  box-shadow: var(--haven-shadow);
+}
+
 .contact-grid dl {
   display: grid;
   grid-template-columns: 130px 1fr;
@@ -1119,10 +1127,62 @@
   margin: 0;
   color: #61736d;
   font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.contact-grid dd a,
+.contact-social-links a,
+.contact-whatsapp {
+  color: var(--haven-forest);
+  text-underline-offset: 4px;
+}
+
+.contact-whatsapp {
+  display: inline-flex;
+  margin-top: 24px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: var(--haven-forest);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.contact-social-links,
+.contact-policy-links {
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+
+.contact-social-links a,
+.contact-policy-links a {
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.contact-policy-links {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.contact-policy-links a {
+  text-transform: none;
+}
+
+.contact-pending {
+  color: var(--haven-muted);
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 .contact-note {
   padding: 35px;
+  border-radius: 12px;
   background: #f1eee6;
 }
 
@@ -1375,8 +1435,48 @@
 }
 
 .legal-section article {
-  padding: 25px 0;
-  border-top: 1px solid #dbe2dc;
+  margin: 0 0 16px;
+  padding: 26px 30px;
+  border: 1px solid var(--haven-border);
+  border-radius: 10px;
+  background: var(--haven-surface);
+  box-shadow: var(--haven-shadow);
+}
+
+.legal-section article h2 {
+  margin-top: 0;
+}
+
+.legal-section article p {
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.policy-draft-notice,
+.site-load-error {
+  max-width: 850px;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border-radius: 6px;
+  background: #f7e5bc;
+  color: #574222;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.site-load-error {
+  margin: 12px auto;
+  background: #f8ded5;
+  color: #87351f;
+}
+
+.service-disabled {
+  padding: 14px 18px;
+  border-left: 3px solid var(--haven-natural);
+  background: #f5f2eb;
+  color: var(--haven-muted);
+  font-size: 13px;
+  line-height: 1.65;
 }
 
 .admin-section {
@@ -2013,6 +2113,10 @@ footer {
     grid-template-columns: 1fr;
   }
 
+  .contact-grid > div {
+    padding: 24px;
+  }
+
   .value-editor {
     grid-template-columns: 1fr;
   }
@@ -2033,6 +2137,17 @@ footer {
 
   .cart-drawer {
     padding: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

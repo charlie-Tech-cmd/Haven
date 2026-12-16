@@ -200,6 +200,18 @@ function validSite(site, reservationsEnabled) {
     serviceArea: text(contact.serviceArea ?? '', 'Service area', 300, true),
     whatsapp: text(contact.whatsapp ?? '', 'WhatsApp contact', 80, true),
   }
+  if (normalizedContact.whatsapp) {
+    const whatsappDigits = normalizedContact.whatsapp.replace(/\D/g, '')
+    if (
+      !/^\+?[0-9][0-9 ()-]{6,19}$/.test(normalizedContact.whatsapp) ||
+      whatsappDigits.length < 7 ||
+      whatsappDigits.length > 15
+    ) {
+      throw new Error(
+        'WhatsApp contact must be a phone number in international format.',
+      )
+    }
+  }
   if (
     normalizedContact.email &&
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedContact.email)

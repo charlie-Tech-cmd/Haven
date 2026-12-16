@@ -56,9 +56,9 @@ function restaurantJsonLd(origin, contact = {}) {
     alternateName: 'Haven',
     slogan: 'where Taste meet satisfaction',
     url: publicUrl(origin, '/'),
-    areaServed: contact.serviceArea || 'Nigeria',
     servesCuisine: ['Nigerian', 'Contemporary Nigerian'],
     hasMenu: publicUrl(origin, '/menu'),
+    ...(contact.serviceArea ? { areaServed: contact.serviceArea } : {}),
     ...(contact.phone ? { telephone: contact.phone } : {}),
     ...(contact.email ? { email: contact.email } : {}),
     ...(contact.address
@@ -224,6 +224,12 @@ function pageDefinitions(catalog, moments, site = {}) {
       .filter(Boolean)
       .join(', ')
   }
+  const policies = site.policies
+  if (policies?.published) {
+    pages['/privacy'].intro = policies.privacy
+    pages['/terms'].intro = policies.ordering
+    pages['/delivery-pickup'].intro = policies.delivery
+  }
   for (const [path, metadata] of Object.entries(site.seo ?? {})) {
     if (!pages[path] || !metadata) continue
     pages[path] = {
@@ -321,18 +327,65 @@ function renderPublicContent(origin, path, page, catalog, moments, site) {
           `<section><h2>${escapeHtml(value.title)}</h2><p>${escapeHtml(value.description)}</p></section>`,
       )
       .join('')
+  } else if (
+    site.policies?.published &&
+    ['/privacy', '/terms', '/delivery-pickup'].includes(path)
+  ) {
+    const policySections = {
+      '/privacy': [
+        ['Privacy', site.policies.privacy],
+        ['Customer feedback', site.policies.feedback],
+      ],
+      '/terms': [
+        ['Ordering', site.policies.ordering],
+        ['Cancellations', site.policies.cancellations],
+        ['Refunds', site.policies.refunds],
+      ],
+      '/delivery-pickup': [
+        ['Delivery and pickup', site.policies.delivery],
+      ],
+    }[path]
+    body = policySections
+      .map(
+        ([heading, text]) =>
+          `<section><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(text)}</p></section>`,
+      )
+      .join('')
   } else if (path === '/contact') {
     const contact = site.settings?.contact ?? {}
     const fields = [
-      ['Telephone', contact.phone],
-      ['Email', contact.email],
+      [
+        'Telephone',
+        contact.phone
+          ? `<a href="tel:${escapeAttribute(contact.phone)}">${escapeHtml(contact.phone)}</a>`
+          : '',
+      ],
+      [
+        'Email',
+        contact.email
+          ? `<a href="mailto:${escapeAttribute(contact.email)}">${escapeHtml(contact.email)}</a>`
+          : '',
+      ],
       ['Address', contact.address],
       ['Service area', contact.serviceArea],
       ['Opening hours', contact.hours],
     ].filter(([, value]) => value)
+    const whatsappNumber = (contact.whatsapp ?? '').replace(/\D/g, '')
+    const socialLinks = Object.entries(site.settings?.socialLinks ?? {})
+      .filter(([, url]) => url)
+      .map(
+        ([platform, url]) =>
+          `<a href="${escapeAttribute(url)}" rel="noreferrer">${escapeHtml(platform)}</a>`,
+      )
     body = fields.length
-      ? `<dl>${fields.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>`
+      ? `<dl>${fields.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${value.startsWith('<a ') ? value : escapeHtml(value)}</dd>`).join('')}</dl>`
       : '<p>Verified business contact details have not yet been published.</p>'
+    if (whatsappNumber.length >= 7) {
+      body += `<p><a href="https://wa.me/${escapeAttribute(whatsappNumber)}">Message Haven on WhatsApp</a></p>`
+    }
+    if (socialLinks.length > 0) {
+      body += `<nav aria-label="Haven social media">${socialLinks.join(' · ')}</nav>`
+    }
   } else if (path === '/') {
     body = `
       <section>

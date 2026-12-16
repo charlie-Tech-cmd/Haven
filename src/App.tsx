@@ -14,13 +14,16 @@ import type {
   AdminSettings,
   BrandContent,
   PageMetadata,
+  SitePolicies,
 } from './content'
 import {
   brandContentKey,
   defaultBrandContent,
   defaultPageMetadata,
+  defaultSitePolicies,
   defaultSettings,
   draftBrandContentKey,
+  draftPoliciesKey,
   draftSettingsKey,
   readStored,
   settingsKey,
@@ -43,7 +46,7 @@ import {
 import type { CartAdd, CartEntry } from './cart'
 import { cartEntryKey } from './cart'
 import { CheckoutPage } from './Checkout'
-import { KitchenDisplay } from './AdminOperations'
+import { AdminOperationsDashboard, KitchenDisplay } from './AdminOperations'
 import {
   GiftStatusPage,
   GiftOrderPage,
@@ -366,6 +369,7 @@ function Header({
 
 function Footer({ settings }: { settings: AdminSettings }) {
   const contact = settings.contact
+  const whatsappNumber = contact.whatsapp.replace(/\D/g, '')
   return (
     <footer>
       <div>
@@ -384,15 +388,39 @@ function Footer({ settings }: { settings: AdminSettings }) {
         <Link to="/about">About Haven</Link>
         <Link to="/faq">FAQ</Link>
         <Link to="/track-order">Track order</Link>
+        <Link to="/terms">Ordering policies</Link>
+        <Link to="/privacy">Privacy</Link>
+        <Link to="/delivery-pickup">Delivery and pickup</Link>
       </div>
       <div className="footer-contact">
         <strong>Haven Kitchen Concept</strong>
-        <span>{contact.serviceArea || 'Nigeria'}</span>
+        {contact.serviceArea && <span>{contact.serviceArea}</span>}
         {contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
         {contact.phone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
-        {!contact.email && !contact.phone && (
-          <small>Verified contact details are pending publication.</small>
+        {whatsappNumber.length >= 7 && (
+          <a
+            href={`https://wa.me/${whatsappNumber}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            WhatsApp Haven
+          </a>
         )}
+        {Object.entries(settings.socialLinks)
+          .filter(([, url]) => Boolean(url))
+          .map(([platform, url]) => (
+            <a key={platform} href={url} target="_blank" rel="noreferrer">
+              {platform}
+            </a>
+          ))}
+        {!contact.email &&
+          !contact.phone &&
+          !contact.address &&
+          !contact.hours &&
+          whatsappNumber.length < 7 &&
+          !Object.values(settings.socialLinks).some(Boolean) && (
+          <small>Verified contact details are pending publication.</small>
+          )}
         <small>© {currentYear} Haven Kitchen Concept</small>
       </div>
     </footer>
@@ -1155,38 +1183,104 @@ function MomentsPage({
   )
 }
 
-function ContactPage({ settings }: { settings: AdminSettings }) {
+function ContactPage({
+  settings,
+  policies,
+}: {
+  settings: AdminSettings
+  policies: SitePolicies
+}) {
   const contact = settings.contact
+  const whatsappNumber = contact.whatsapp.replace(/\D/g, '')
+  const socialLinks = Object.entries(settings.socialLinks).filter(
+    ([, url]) => Boolean(url),
+  )
   return (
     <>
       <PageHero
         kicker="Contact Haven"
         title="Let’s stay connected."
-        description="Use verified details published by Haven Kitchen Concept."
+        description="Reach Haven using the business details and service information published here."
       />
       <section className="contact-grid">
         <div>
           <h2>Business information</h2>
           <dl>
-            <dt>Service area</dt>
-            <dd>{contact.serviceArea || 'Not yet published'}</dd>
-            <dt>Email</dt>
-            <dd>{contact.email || 'Pending verification'}</dd>
-            <dt>Phone</dt>
-            <dd>{contact.phone || 'Pending verification'}</dd>
-            <dt>Address</dt>
-            <dd>{contact.address || 'Not yet published'}</dd>
-            <dt>Opening hours</dt>
-            <dd>{contact.hours || 'Not yet published'}</dd>
+            {contact.serviceArea && (
+              <>
+                <dt>Service area</dt>
+                <dd>{contact.serviceArea}</dd>
+              </>
+            )}
+            {contact.email && (
+              <>
+                <dt>Email</dt>
+                <dd><a href={`mailto:${contact.email}`}>{contact.email}</a></dd>
+              </>
+            )}
+            {contact.phone && (
+              <>
+                <dt>Telephone</dt>
+                <dd><a href={`tel:${contact.phone}`}>{contact.phone}</a></dd>
+              </>
+            )}
+            {contact.address && (
+              <>
+                <dt>Address</dt>
+                <dd>{contact.address}</dd>
+              </>
+            )}
+            {contact.hours && (
+              <>
+                <dt>Opening hours</dt>
+                <dd>{contact.hours}</dd>
+              </>
+            )}
           </dl>
+          {whatsappNumber.length >= 7 && (
+            <a
+              className="contact-whatsapp"
+              href={`https://wa.me/${whatsappNumber}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Message Haven on WhatsApp
+            </a>
+          )}
+          {socialLinks.length > 0 && (
+            <nav className="contact-social-links" aria-label="Haven social media">
+              {socialLinks.map(([platform, url]) => (
+                <a key={platform} href={url} target="_blank" rel="noreferrer">
+                  {platform}
+                </a>
+              ))}
+            </nav>
+          )}
+          {!contact.email &&
+            !contact.phone &&
+            !contact.address &&
+            !contact.hours &&
+            whatsappNumber.length < 7 &&
+            socialLinks.length === 0 && (
+              <p className="contact-pending">
+                Verified contact information has not yet been published.
+              </p>
+            )}
         </div>
         <div className="contact-note">
           <span>H</span>
-          <h2>Verified information only</h2>
+          <h2>Policies and support</h2>
           <p>
-            Haven does not publish unverified contact details, addresses or
-            opening hours.
+            {policies.published
+              ? 'Review Haven’s current ordering and customer policies.'
+              : 'Policy information is a working draft and is being reviewed.'}
           </p>
+          <div className="contact-policy-links">
+            <Link to="/terms">Ordering, cancellations and refunds</Link>
+            <Link to="/delivery-pickup">Delivery and pickup</Link>
+            <Link to="/privacy">Privacy and feedback</Link>
+            <Link to="/feedback">Share feedback with Haven</Link>
+          </div>
         </div>
       </section>
     </>
@@ -1895,45 +1989,55 @@ function AccountPage({
   )
 }
 
-function LegalPage({ type }: { type: 'privacy' | 'terms' | 'delivery' }) {
+function LegalPage({
+  type,
+  policies,
+}: {
+  type: 'privacy' | 'terms' | 'delivery'
+  policies: SitePolicies
+}) {
   const copy = {
     privacy: {
       kicker: 'Privacy policy',
-      title: 'Privacy, explained clearly.',
-      description:
-        'This draft describes the privacy principles for the Haven frontend.',
+      title: 'Privacy and customer feedback.',
       sections: [
-        ['Data minimisation', 'Haven should collect only information needed for a stated purpose.'],
-        ['Customer control', 'Customers should be able to request access, correction or deletion where applicable.'],
-        ['Policy approval', 'The final policy must be reviewed for Nigerian privacy requirements before launch.'],
+        ['Privacy', policies.privacy],
+        ['Customer feedback', policies.feedback],
       ],
     },
     terms: {
-      kicker: 'Terms and conditions',
+      kicker: 'Ordering policies',
       title: 'Clear terms for a clear experience.',
-      description:
-        'These draft terms should be reviewed by the business owner before launch.',
       sections: [
-        ['Orders', 'A live order is accepted only when the connected ordering service confirms it.'],
-        ['Prices and availability', 'Published prices and availability can change until an order is confirmed.'],
-        ['Business review', 'Final terms require legal review before they are used commercially.'],
+        ['Ordering', policies.ordering],
+        ['Cancellations', policies.cancellations],
+        ['Refunds', policies.refunds],
       ],
     },
     delivery: {
       kicker: 'Delivery and pickup',
       title: 'Service information, published when verified.',
-      description:
-        'Haven does not invent delivery areas, fees or pickup details.',
       sections: [
-        ['Delivery', 'Delivery areas, fees and timing will appear only when verified.'],
-        ['Pickup', 'Pickup locations and hours will appear only when confirmed by the business.'],
-        ['Service area', 'The initial market is Nigeria.'],
+        ['Delivery and pickup', policies.delivery],
       ],
     },
   }[type]
   return (
     <>
-      <PageHero kicker={copy.kicker} title={copy.title} description={copy.description} />
+      <PageHero
+        kicker={copy.kicker}
+        title={copy.title}
+        description={
+          policies.published
+            ? 'The current Haven policies are listed below. Contact Haven if you need help with an order.'
+            : 'This policy information is a working draft, not a substitute for final business or legal review.'
+        }
+      />
+      {!policies.published && (
+        <p className="policy-draft-notice" role="status">
+          Draft policy · Please confirm details with Haven before relying on them.
+        </p>
+      )}
       <section className="legal-section">
         {copy.sections.map(([heading, text]) => (
           <article key={heading}>
@@ -1965,9 +2069,36 @@ function OptionalServicePage({
     return (
       <PageHero
         kicker={title}
-        title="This service is not currently enabled."
-        description="Haven administrators can enable optional services from the dashboard."
+        title={
+          service === 'reservations'
+            ? 'Dine-in service has not been confirmed.'
+            : 'This service is not currently enabled.'
+        }
+        description={
+          service === 'reservations'
+            ? 'Reservations and table ordering remain disabled until Haven confirms dine-in service and configures the required systems.'
+            : 'Haven administrators can enable optional services from the dashboard.'
+        }
       />
+    )
+  }
+  if (service === 'reservations') {
+    return (
+      <>
+        <PageHero
+          kicker={title}
+          title="Online reservations are not configured."
+          description="Haven has enabled the dine-in setting, but online availability and table assignment are not available yet."
+        />
+        <section className="long-copy">
+          <h2>Confirm arrangements with Haven</h2>
+          <p>
+            Please contact Haven directly before making plans. No reservation
+            is confirmed through this website.
+          </p>
+          <Link className="primary-button" to="/contact">Contact Haven</Link>
+        </section>
+      </>
     )
   }
   return (
@@ -2019,6 +2150,7 @@ function QrAdminPanel() {
   const [token, setToken] = useState('')
   const [codes, setCodes] = useState<QrRecord[]>([])
   const [report, setReport] = useState<QrReport[]>([])
+  const [tableOrderingEnabled, setTableOrderingEnabled] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [form, setForm] = useState({
@@ -2036,9 +2168,10 @@ function QrAdminPanel() {
     setNotice('')
     try {
       const headers = { 'x-haven-admin-token': token }
-      const [codesResponse, reportResponse] = await Promise.all([
+      const [codesResponse, reportResponse, checkoutConfigResponse] = await Promise.all([
         fetch('/api/qr/admin/codes', { headers }),
         fetch('/api/qr/admin/report', { headers }),
+        fetch('/api/checkout/config'),
       ])
       const codesResult = (await codesResponse.json()) as {
         error?: string
@@ -2048,15 +2181,30 @@ function QrAdminPanel() {
         error?: string
         report?: QrReport[]
       }
-      if (!codesResponse.ok || !reportResponse.ok) {
+      const checkoutConfig = (await checkoutConfigResponse.json()) as {
+        tableEnabled?: boolean
+      }
+      if (
+        !codesResponse.ok ||
+        !reportResponse.ok ||
+        !checkoutConfigResponse.ok
+      ) {
         throw new Error(
           codesResult.error ??
             reportResult.error ??
-            'QR administration access was denied.',
+            'QR administration settings could not be loaded.',
         )
       }
       setCodes(codesResult.codes ?? [])
       setReport(reportResult.report ?? [])
+      setTableOrderingEnabled(checkoutConfig.tableEnabled === true)
+      if (!checkoutConfig.tableEnabled) {
+        setForm((current) =>
+          current.purpose.toLowerCase() === 'table'
+            ? { ...current, purpose: 'QR Menu', tableId: '' }
+            : current,
+        )
+      }
       setNotice('QR campaigns loaded.')
     } catch (requestError: unknown) {
       setError(
@@ -2196,6 +2344,12 @@ function QrAdminPanel() {
         Generate stable, managed redirects. The server validates destinations
         and keeps analytics separate from private order details.
       </p>
+      {!tableOrderingEnabled && (
+        <p className="service-disabled">
+          Table QR ordering is disabled. The Table purpose is available only
+          when the server has explicitly enabled dine-in table ordering.
+        </p>
+      )}
       <div className="qr-admin-access">
         <label>
           Server admin token
@@ -2234,7 +2388,7 @@ function QrAdminPanel() {
             <option>Campaign</option>
             <option>Referral</option>
             <option>Loyalty</option>
-            <option>Table</option>
+            {tableOrderingEnabled && <option>Table</option>}
           </select>
         </label>
         <label>
@@ -2286,7 +2440,12 @@ function QrAdminPanel() {
                 tableId: event.target.value,
               }))
             }
-            placeholder="Required for table QR"
+            placeholder={
+              tableOrderingEnabled
+                ? 'Required for table QR'
+                : 'Table QR is disabled'
+            }
+            disabled={!tableOrderingEnabled}
           />
         </label>
         <label className="toggle-row">
@@ -2394,6 +2553,9 @@ function AdminDashboard({
   settings,
   menuItems,
   moments,
+  policies,
+  accessToken,
+  onMetadataLoad,
   onPublish,
   onMenuPublish,
   onMomentsPublish,
@@ -2402,7 +2564,25 @@ function AdminDashboard({
   settings: AdminSettings
   menuItems: MenuItem[]
   moments: HavenMoment[]
-  onPublish: (brand: BrandContent, settings: AdminSettings) => void
+  policies: SitePolicies
+  accessToken: string
+  onMetadataLoad: (metadata: Record<string, PageMetadata>) => void
+  onPublish: (
+    brand: BrandContent,
+    settings: AdminSettings,
+    menuItems: MenuItem[],
+    moments: HavenMoment[],
+    policies: SitePolicies,
+    accessToken: string,
+  ) => Promise<{
+    site: {
+      brand: BrandContent
+      settings: AdminSettings
+      policies: SitePolicies
+    }
+    menuItems: MenuItem[]
+    moments: HavenMoment[]
+  }>
   onMenuPublish: (items: MenuItem[]) => void
   onMomentsPublish: (moments: HavenMoment[]) => void
 }) {
@@ -2418,7 +2598,65 @@ function AdminDashboard({
   const [draftMoments, setDraftMoments] = useState<HavenMoment[]>(() =>
     readStored(momentsKey, moments),
   )
+  const [draftPolicies, setDraftPolicies] = useState<SitePolicies>(() =>
+    readStored(draftPoliciesKey, policies),
+  )
+  const [contentReady, setContentReady] = useState(false)
+  const [contentLoadError, setContentLoadError] = useState('')
   const [notice, setNotice] = useState('')
+  const [publishError, setPublishError] = useState('')
+  const [publishing, setPublishing] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/admin/site', {
+      headers: { 'x-haven-admin-token': accessToken },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = (await response.json()) as {
+          error?: string
+          site?: {
+            brand: BrandContent
+            settings: AdminSettings
+            policies: SitePolicies
+            seo: Record<string, PageMetadata>
+          }
+          menuItems?: MenuItem[]
+          moments?: HavenMoment[]
+        }
+        if (
+          !response.ok ||
+          !result.site ||
+          !result.menuItems ||
+          !result.moments
+        ) {
+          throw new Error(result.error ?? 'Protected Haven content could not be loaded.')
+        }
+        return result
+      })
+      .then((result) => {
+        setDraftBrand(readStored(draftBrandContentKey, result.site!.brand))
+        setDraftSettings(readStored(draftSettingsKey, result.site!.settings))
+        setDraftMenu(readStored(menuKey, result.menuItems!))
+        setDraftMoments(readStored(momentsKey, result.moments!))
+        setDraftPolicies(
+          readStored(draftPoliciesKey, result.site!.policies),
+        )
+        onMetadataLoad(result.site!.seo)
+        setContentLoadError('')
+        setContentReady(true)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setContentLoadError(
+          error instanceof Error
+            ? error.message
+            : 'Protected Haven content could not be loaded.',
+        )
+      })
+    return () => controller.abort()
+  }, [accessToken, onMetadataLoad])
 
   function updateValue(id: string, field: 'title' | 'description', value: string) {
     setDraftBrand((current) => ({
@@ -2558,18 +2796,53 @@ function AdminDashboard({
     writeStored(draftSettingsKey, draftSettings)
     writeStored(menuKey, draftMenu)
     writeStored(momentsKey, draftMoments)
+    writeStored(draftPoliciesKey, draftPolicies)
     setNotice('Draft saved on this device.')
   }
 
-  function publish() {
-    writeStored(brandContentKey, draftBrand)
-    writeStored(settingsKey, draftSettings)
-    writeStored(menuKey, draftMenu)
-    writeStored(momentsKey, draftMoments)
-    onPublish(draftBrand, draftSettings)
-    onMenuPublish(draftMenu)
-    onMomentsPublish(draftMoments)
-    setNotice('Approved content published.')
+  async function publish() {
+    setPublishing(true)
+    setPublishError('')
+    setNotice('')
+    try {
+      const published = await onPublish(
+        draftBrand,
+        draftSettings,
+        draftMenu,
+        draftMoments,
+        draftPolicies,
+        accessToken,
+      )
+      writeStored(brandContentKey, published.site.brand)
+      writeStored(settingsKey, published.site.settings)
+      writeStored(menuKey, published.menuItems)
+      writeStored(momentsKey, published.moments)
+      writeStored(draftPoliciesKey, published.site.policies)
+      setDraftBrand(published.site.brand)
+      setDraftSettings(published.site.settings)
+      setDraftMenu(published.menuItems)
+      setDraftMoments(published.moments)
+      setDraftPolicies(published.site.policies)
+      onMenuPublish(published.menuItems)
+      onMomentsPublish(published.moments)
+      setNotice('Approved content published to Haven.')
+    } catch (error) {
+      setPublishError(
+        error instanceof Error ? error.message : 'Content could not be published.',
+      )
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  if (!contentReady) {
+    return (
+      <section className="admin-section">
+        <p role={contentLoadError ? 'alert' : 'status'}>
+          {contentLoadError || 'Loading protected Haven content…'}
+        </p>
+      </section>
+    )
   }
 
   return (
@@ -2579,18 +2852,24 @@ function AdminDashboard({
           <span className="section-kicker">Administration dashboard</span>
           <h1>Edit and approve Haven content.</h1>
           <p>
-            Draft changes on this device, then publish only when approved.
-            Production access should be protected by authenticated administration.
+            Save drafts on this device, then publish them to the server using
+            owner authorization.
           </p>
         </div>
         <div className="admin-actions">
           <button type="button" onClick={saveDraft}>Save draft</button>
-          <button className="primary-button" type="button" onClick={publish}>
-            Publish approved
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => void publish()}
+            disabled={publishing}
+          >
+            {publishing ? 'Publishing…' : 'Publish approved'}
           </button>
         </div>
       </div>
       {notice && <p className="admin-notice" role="status">{notice}</p>}
+      {publishError && <p className="admin-error" role="alert">{publishError}</p>}
 
       <div className="admin-panel">
         <h2>Mission and vision</h2>
@@ -3157,6 +3436,11 @@ function AdminDashboard({
       <div className="admin-panel">
         <h2>Optional services</h2>
         <p>Only enable services Haven currently offers.</p>
+        <p>
+          Reservations and table ordering stay disabled unless dine-in is
+          confirmed in server configuration. Online reservation availability
+          and table assignment are not implemented.
+        </p>
         {Object.entries(draftSettings.optionalServices).map(([key, enabled]) => (
           <label className="toggle-row" key={key}>
             <input
@@ -3179,6 +3463,7 @@ function AdminDashboard({
 
       <div className="admin-panel">
         <h2>Verified contact information</h2>
+        <p>Publish only contact details supplied and verified by Haven.</p>
         {(
           [
             ['email', 'Email'],
@@ -3186,6 +3471,7 @@ function AdminDashboard({
             ['address', 'Address'],
             ['hours', 'Opening hours'],
             ['serviceArea', 'Service area'],
+            ['whatsapp', 'WhatsApp number (international format)'],
           ] as const
         ).map(([key, label]) => (
           <label key={key}>
@@ -3201,6 +3487,74 @@ function AdminDashboard({
             />
           </label>
         ))}
+        {Object.entries(draftSettings.socialLinks).map(([platform, url]) => (
+          <label key={platform}>
+            {platform} URL (HTTPS)
+            <input
+              type="url"
+              value={url}
+              onChange={(event) =>
+                setDraftSettings((current) => ({
+                  ...current,
+                  socialLinks: {
+                    ...current.socialLinks,
+                    [platform]: event.target.value,
+                  },
+                }))
+              }
+            />
+          </label>
+        ))}
+      </div>
+
+      <div className="admin-panel">
+        <h2>Customer policies</h2>
+        <p>
+          Keep the policies accurate. Publishing is blocked if a required
+          section is empty; review legal and privacy requirements before
+          marking them current.
+        </p>
+        {(
+          [
+            ['ordering', 'Ordering'],
+            ['cancellations', 'Cancellations'],
+            ['delivery', 'Delivery and pickup'],
+            ['refunds', 'Refunds'],
+            ['privacy', 'Privacy'],
+            ['feedback', 'Customer feedback'],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key}>
+            {label}
+            <textarea
+              value={draftPolicies[key]}
+              onChange={(event) =>
+                setDraftPolicies((current) => ({
+                  ...current,
+                  [key]: event.target.value,
+                }))
+              }
+            />
+          </label>
+        ))}
+        <label className="toggle-row">
+          <input
+            type="checkbox"
+            checked={draftPolicies.published}
+            onChange={(event) =>
+              setDraftPolicies((current) => ({
+                ...current,
+                published: event.target.checked,
+              }))
+            }
+          />
+          Publish as current customer policies
+        </label>
+        {!draftPolicies.published && (
+          <p className="policy-draft-notice">
+            These policies will be labeled as a draft on the public pages.
+          </p>
+        )}
       </div>
       <RewardsAdminPanel />
       <QrAdminPanel />
@@ -3354,12 +3708,49 @@ function AppShell() {
   const [moments, setMoments] = useState<HavenMoment[]>(() =>
     readStored(momentsKey, defaultMoments),
   )
-  const [pageMetadata] = useState<Record<string, PageMetadata>>(
+  const [policies, setPolicies] = useState<SitePolicies>(defaultSitePolicies)
+  const [pageMetadata, setPageMetadata] = useState<Record<string, PageMetadata>>(
     () => defaultPageMetadata,
   )
+  const [siteLoadError, setSiteLoadError] = useState('')
   const [customer, setCustomer] = useState<CustomerProfile>(() =>
     readStored(customerKey, defaultCustomerProfile),
   )
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/site', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Published Haven content could not be loaded.')
+        return (await response.json()) as {
+          site: {
+            brand: BrandContent
+            settings: AdminSettings
+            policies: Partial<SitePolicies>
+            seo?: Record<string, PageMetadata>
+          }
+          menuItems: MenuItem[]
+          moments: HavenMoment[]
+        }
+      })
+      .then((published) => {
+        setBrand(published.site.brand)
+        setSettings(published.site.settings)
+        setPolicies({ ...defaultSitePolicies, ...published.site.policies })
+        setPageMetadata(published.site.seo ?? defaultPageMetadata)
+        setMenuItems(published.menuItems)
+        setMoments(published.moments)
+        setSiteLoadError('')
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setSiteLoadError(
+          error instanceof Error
+            ? error.message
+            : 'Published Haven content could not be loaded.',
+        )
+      })
+    return () => controller.abort()
+  }, [])
   const cartCount = useMemo(
     () => cart.reduce((sum, entry) => sum + entry.quantity, 0),
     [cart],
@@ -3400,9 +3791,61 @@ function AppShell() {
     )
   }
 
-  function publish(nextBrand: BrandContent, nextSettings: AdminSettings) {
-    setBrand(nextBrand)
-    setSettings(nextSettings)
+  async function publish(
+    nextBrand: BrandContent,
+    nextSettings: AdminSettings,
+    nextMenuItems: MenuItem[],
+    nextMoments: HavenMoment[],
+    nextPolicies: SitePolicies,
+    accessToken: string,
+  ) {
+    const response = await fetch('/api/admin/site', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-haven-admin-token': accessToken,
+      },
+      body: JSON.stringify({
+        site: {
+          brand: nextBrand,
+          settings: nextSettings,
+          seo: pageMetadata,
+          policies: nextPolicies,
+        },
+        menuItems: nextMenuItems,
+        moments: nextMoments,
+      }),
+    })
+    const result = (await response.json()) as {
+      error?: string
+      site?: {
+        brand: BrandContent
+        settings: AdminSettings
+        policies: SitePolicies
+        seo: Record<string, PageMetadata>
+      }
+      menuItems?: MenuItem[]
+      moments?: HavenMoment[]
+    }
+    if (
+      !response.ok ||
+      !result.site ||
+      !result.menuItems ||
+      !result.moments
+    ) {
+      throw new Error(result.error ?? 'Haven content could not be published.')
+    }
+    setBrand(result.site.brand)
+    setSettings(result.site.settings)
+    setPolicies(result.site.policies)
+    setPageMetadata(result.site.seo)
+    setMenuItems(result.menuItems)
+    setMoments(result.moments)
+    return {
+      site: result.site,
+      menuItems: result.menuItems,
+      moments: result.moments,
+    }
   }
 
   return (
@@ -3415,6 +3858,9 @@ function AppShell() {
       />
       <Header cartCount={cartCount} onOpenCart={() => setCartOpen(true)} />
       <main>
+        {siteLoadError && (
+          <p className="site-load-error" role="alert">{siteLoadError}</p>
+        )}
         <Routes>
           <Route path="/" element={<Home brand={brand} settings={settings} menuItems={menuItems} moments={moments} onAdd={addToCart} />} />
           <Route path="/menu" element={<MenuPage settings={settings} menuItems={menuItems} onAdd={addToCart} />} />
@@ -3426,7 +3872,7 @@ function AppShell() {
           <Route path="/mission" element={<BrandPage type="mission" brand={brand} />} />
           <Route path="/vision" element={<BrandPage type="vision" brand={brand} />} />
           <Route path="/values" element={<BrandPage type="values" brand={brand} />} />
-          <Route path="/contact" element={<ContactPage settings={settings} />} />
+          <Route path="/contact" element={<ContactPage settings={settings} policies={policies} />} />
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/packaging" element={<PackagingLanding />} />
           <Route path="/feedback" element={<FeedbackPage />} />
@@ -3449,9 +3895,9 @@ function AppShell() {
               }
             />
           } />
-          <Route path="/privacy" element={<LegalPage type="privacy" />} />
-          <Route path="/terms" element={<LegalPage type="terms" />} />
-          <Route path="/delivery-pickup" element={<LegalPage type="delivery" />} />
+          <Route path="/privacy" element={<LegalPage type="privacy" policies={policies} />} />
+          <Route path="/terms" element={<LegalPage type="terms" policies={policies} />} />
+          <Route path="/delivery-pickup" element={<LegalPage type="delivery" policies={policies} />} />
           <Route path="/promotions" element={<OptionalServicePage service="promotions" settings={settings} />} />
           <Route path="/gift-meals" element={<OptionalServicePage service="giftMeals" settings={settings} />} />
           <Route path="/reservations" element={<OptionalServicePage service="reservations" settings={settings} />} />
@@ -3488,7 +3934,33 @@ function AppShell() {
               />
             }
           />
-          <Route path="/admin" element={<AdminDashboard brand={brand} settings={settings} menuItems={menuItems} moments={moments} onPublish={publish} onMenuPublish={setMenuItems} onMomentsPublish={setMoments} />} />
+          <Route
+            path="/admin"
+            element={
+              <AdminOperationsDashboard
+                renderContentModule={(_module, accessToken, isOwner) =>
+                  isOwner ? (
+                    <AdminDashboard
+                      brand={brand}
+                      settings={settings}
+                      menuItems={menuItems}
+                      moments={moments}
+                      policies={policies}
+                      accessToken={accessToken}
+                      onMetadataLoad={setPageMetadata}
+                      onPublish={publish}
+                      onMenuPublish={setMenuItems}
+                      onMomentsPublish={setMoments}
+                    />
+                  ) : (
+                    <p className="admin-error" role="alert">
+                      Publishing site content requires owner access.
+                    </p>
+                  )
+                }
+              />
+            }
+          />
           <Route path="/kitchen" element={<KitchenDisplay />} />
           <Route path="*" element={<PageHero kicker="404" title="This page was not found." description="Return to Haven to continue exploring." />} />
         </Routes>
