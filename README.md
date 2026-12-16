@@ -33,6 +33,12 @@ This build includes:
   no unsolicited marketing messages are sent
 - Server-readable public SEO pages, unique metadata, canonical URLs,
   structured data, sitemap, robots.txt and private-route noindex directives
+- Scheduled gift orders with recipient delivery details, payment and private
+  tracking links; shareable group orders with participant permissions,
+  individual totals, organizer review and final checkout
+- Consent-based Haven Rewards with completed-repeat-order issuance, configurable
+  expiration and checkout redemption, plus a persisted issuance/redemption/
+  expiration/adjustment ledger
 - Validated order lifecycle for delivery and pickup, explicit failure,
   cancellation, rejection and refund states
 - Live server order tracking with optional real rider tracking
@@ -59,6 +65,12 @@ Production use requires authenticated administration, a durable backend,
 secure account handling, live order history, persistent order storage and
 payment integration.
 
+Gift/group records, rewards consent profiles and the rewards ledger are stored
+as local JSON files under `server/data` by default. Set `HAVEN_DATA_DIR` to use
+a different private data directory. This file-backed store is intended for a
+single server instance; production multi-instance deployments should use a
+shared transactional database and secure backups.
+
 ## Payment providers
 
 Copy `.env.example` to `.env` and set server-side credentials. Supported
@@ -76,6 +88,8 @@ receives provider secrets or card credentials.
 - `HAVEN_TABLE_QR_ENABLED=true` enables optional table QR ordering.
 - `HAVEN_PAYMENT_CALLBACK_URL` is the server callback base URL.
 - `HAVEN_FRONTEND_URL` is the frontend URL used after verified callbacks.
+- `HAVEN_DATA_DIR` selects the private directory for persisted gift, group,
+  consent-profile and rewards-ledger records.
 
 Provider callbacks and webhooks are verified by the server. A browser success
 page only displays server-retrieved status; it never marks an order paid.

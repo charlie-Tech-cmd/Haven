@@ -1,13 +1,14 @@
 import express from 'express'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   createPaymentProvider,
   getConfiguredProviderName,
 } from './server/payment-provider.js'
 import {
+  canTransition,
   createOrderLifecycle,
   publicOrderStatus,
   transitionOrder,
@@ -19,10 +20,18 @@ import {
 } from './server/qr-module.js'
 import { createSeoModule } from './server/seo.js'
 import { createRetentionManager } from './server/retention.js'
+import {
+  createGiftManager,
+  createGroupManager,
+} from './server/gift-group.js'
+import { createRewardsManager } from './server/rewards.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
 const root = dirname(fileURLToPath(import.meta.url))
+const dataDirectory = process.env.HAVEN_DATA_DIR
+  ? resolve(process.env.HAVEN_DATA_DIR)
+  : join(root, 'server', 'data')
 const catalog = JSON.parse(
   readFileSync(join(root, 'server', 'catalog.json'), 'utf8'),
 )
@@ -35,6 +44,13 @@ const redirectRules = JSON.parse(
 const config = JSON.parse(
   readFileSync(join(root, 'server', 'checkout-config.json'), 'utf8'),
 )
+config.rewardRules = {
+  repeatOrderPoints: 10,
+  pointsPerKobo: 0,
+  redemptionKoboPerPoint: 0,
+  expirationDays: 365,
+  ...config.rewardRules,
+}
 const tableEnabled = process.env.HAVEN_TABLE_QR_ENABLED === 'true'
 config.tableEnabled = tableEnabled
 const orders = new Map()
@@ -63,7 +79,18 @@ const qrManager = createQrManager({
   frontendUrl,
   tableEnabled,
 })
-const retentionManager = createRetentionManager(catalog)
+const retentionManager = createRetentionManager(catalog, {
+  filePath: join(dataDirectory, 'retention-profiles.json'),
+})
+const giftManager = createGiftManager({
+  filePath: join(dataDirectory, 'gift-orders.json'),
+})
+const groupManager = createGroupManager({
+  filePath: join(dataDirectory, 'group-orders.json'),
+})
+const rewardsManager = createRewardsManager(config.rewardRules, {
+  filePath: join(dataDirectory, 'rewards-ledger.json'),
+})
 const seoManager = createSeoModule({
   root,
   publicUrl,
@@ -103,6 +130,35 @@ function queueOrderNotification(order, status) {
 }
 
 function setOrderStatus(order, status, reason = '', actor = 'system') {
+  if (!canTransition(order, status)) {
+    throw new Error(
+      `Cannot change order ${order.orderId} from ${order.status} to ${status}.`,
+    )
+  }
+  if (
+    ['cancelled', 'rejected'].includes(status) &&
+    order.rewardProfileId &&
+    order.quote.rewardPoints > 0
+  ) {
+    rewardsManager.adjust(
+      order.rewardProfileId,
+      order.quote.rewardPoints,
+      `Restore redeemed points for ${status} order ${order.orderId}`,
+      'system',
+    )
+  }
+  if (
+    ['delivered', 'collected', 'served'].includes(status) &&
+    order.rewardProfileId &&
+    config.rewardsEnabled &&
+    retentionManager.isRewardsConsented(order.rewardProfileId)
+  ) {
+    rewardsManager.recordCompletedOrder(
+      order.rewardProfileId,
+      order.orderId,
+      order.quote.totalKobo,
+    )
+  }
   transitionOrder(order, status, reason, actor)
   queueOrderNotification(order, status)
   return order
@@ -156,7 +212,7 @@ app.get('/api/retention/recommendations', (request, response) => {
     )
     response.json({ recommendations })
   } catch (error) {
-    response.status(400).json({
+    response.status(error instanceof ValidationError ? 400 : 500).json({
       error:
         error instanceof Error
           ? error.message
@@ -177,6 +233,405 @@ app.get('/api/retention/profile', (request, response) => {
         error instanceof Error
           ? error.message
           : 'Retention profile could not be loaded.',
+    })
+  }
+})
+
+app.post('/api/gifts', async (request, response) => {
+  try {
+    if (!config.giftEnabled) {
+      throw new ValidationError('Gift ordering is not currently enabled.')
+    }
+    const giftInput = request.body.gift
+    if (!giftInput || typeof giftInput !== 'object' || Array.isArray(giftInput)) {
+      throw new ValidationError('Gift recipient details are required.')
+    }
+    let giftDetails
+    try {
+      giftDetails = giftManager.validate(giftInput)
+    } catch (error) {
+      throw new ValidationError(
+        error instanceof Error ? error.message : 'Gift recipient details are invalid.',
+      )
+    }
+    const order = await createOrderRecord({
+      items: request.body.items,
+      fulfillment: {
+        type: 'delivery',
+        scheduledAt: giftDetails.scheduledAt,
+      },
+      discountCode: request.body.discountCode ?? '',
+      customer: {
+        name: request.body.payerName,
+        phone: request.body.payerPhone,
+        email: request.body.payerEmail ?? '',
+        address: giftDetails.recipientAddress,
+        notes: giftDetails.message,
+        paymentMethod: request.body.paymentMethod,
+      },
+      rewardProfileId: request.body.rewardProfileId,
+      attribution: request.body.attribution,
+    })
+    const { gift, trackingToken } = giftManager.create({
+      orderId: order.orderId,
+      ...giftDetails,
+    })
+    Object.defineProperty(order, 'paymentReturnUrl', {
+      value:
+        `${frontendUrl}/gift/${encodeURIComponent(gift.giftId)}` +
+        `#token=${encodeURIComponent(trackingToken)}`,
+      enumerable: false,
+    })
+    response.status(201).json({
+      gift,
+      trackingToken,
+      order: {
+        orderId: order.orderId,
+        paymentStatus: order.paymentStatus,
+        payment: {
+          authorizationUrl: order.payment.authorizationUrl,
+        },
+      },
+    })
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      response.status(400).json({ error: error.message })
+      return
+    }
+    console.error(error)
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Gift order could not be created.',
+    })
+  }
+})
+
+app.get('/api/gifts/:giftId', (request, response) => {
+  const gift = giftManager.get(
+    request.params.giftId,
+    request.get('x-gift-tracking-token'),
+  )
+  if (!gift) {
+    response.status(404).json({ error: 'Gift order was not found.' })
+    return
+  }
+  const order = orders.get(gift.orderId)
+  response.json({
+    gift: { ...gift, status: order?.status ?? gift.status },
+    status: order ? publicOrderStatus(order) : null,
+  })
+})
+
+app.post('/api/groups', (request, response) => {
+  try {
+    if (!config.groupEnabled) {
+      throw new ValidationError('Group ordering is not currently enabled.')
+    }
+    const group = groupManager.create(request.body)
+    response.status(201).json({
+      group,
+      organizerUrl:
+        `${frontendUrl}/group/${group.groupId}#organizer=${group.organizerToken}`,
+      participantUrl:
+        `${frontendUrl}/group/${group.groupId}#join=${group.shareToken}`,
+    })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Group order could not be created.',
+    })
+  }
+})
+
+app.post('/api/groups/:groupId/join', (request, response) => {
+  try {
+    const result = groupManager.join(
+      request.params.groupId,
+      request.body.shareToken,
+      request.body.name,
+    )
+    response.status(201).json(result)
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Group participant could not be added.',
+    })
+  }
+})
+
+app.post('/api/groups/:groupId/participants/:participantId', (request, response) => {
+  try {
+    buildQuote({
+      items: request.body.items,
+      fulfillment: { type: 'pickup', scheduledAt: null },
+      discountCode: '',
+    })
+    const participant = groupManager.updateParticipant(
+      request.params.groupId,
+      request.params.participantId,
+      request.get('x-participant-token'),
+      request.body,
+    )
+    response.json({ participant })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Participant selection could not be saved.',
+    })
+  }
+})
+
+app.get('/api/groups/:groupId', (request, response) => {
+  try {
+    const group = groupManager.get(
+      request.params.groupId,
+      request.get('x-group-token'),
+    )
+    const participants = group.participants.map((participant) => {
+      const quote =
+        participant.items.length > 0
+          ? buildQuote({
+              items: participant.items,
+              fulfillment: { type: 'pickup', scheduledAt: null },
+              discountCode: '',
+            })
+          : { subtotalKobo: 0 }
+      return { ...participant, totalKobo: quote.subtotalKobo }
+    })
+    const items = participants.flatMap((participant) => participant.items)
+    const totalKobo = group.role === 'organizer' && items.length
+      ? buildQuote({
+          items,
+          fulfillment: { type: 'delivery', scheduledAt: null },
+          discountCode: '',
+        }).totalKobo
+      : group.role === 'organizer' ? 0 : null
+    const order =
+      group.role === 'organizer' && group.orderId
+        ? orders.get(group.orderId)
+        : null
+    response.json({
+      group: {
+        ...group,
+        participants,
+        totalKobo,
+        orderStatus: order ? publicOrderStatus(order) : null,
+      },
+    })
+  } catch (error) {
+    response.status(403).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Group permission was not validated.',
+    })
+  }
+})
+
+app.post('/api/groups/:groupId/finalize', async (request, response) => {
+  let finalizationStarted = false
+  try {
+    const group = groupManager.finalize(
+      request.params.groupId,
+      request.body.organizerToken,
+    )
+    finalizationStarted = true
+    const order = await createOrderRecord(
+      {
+        items: group.items,
+        fulfillment: request.body.fulfillment,
+        discountCode: request.body.discountCode ?? '',
+        customer: {
+          name: group.organizerName,
+          phone: request.body.phone,
+          email: group.organizerEmail,
+          address: request.body.address ?? '',
+          notes: request.body.notes ?? '',
+          paymentMethod: request.body.paymentMethod,
+        },
+        rewardProfileId: request.body.rewardProfileId,
+        attribution: request.body.attribution,
+      },
+      { metadata: { group: { groupId: group.groupId, title: group.title } } },
+    )
+    groupManager.setOrderId(
+      request.params.groupId,
+      request.body.organizerToken,
+      order.orderId,
+    )
+    Object.defineProperty(order, 'paymentReturnUrl', {
+      value:
+        `${frontendUrl}/group/${encodeURIComponent(group.groupId)}` +
+        `#organizer=${encodeURIComponent(request.body.organizerToken)}`,
+      enumerable: false,
+    })
+    finalizationStarted = false
+    response.status(201).json({
+      order: {
+        orderId: order.orderId,
+        paymentStatus: order.paymentStatus,
+        payment: { authorizationUrl: order.payment.authorizationUrl },
+      },
+    })
+  } catch (error) {
+    if (finalizationStarted) {
+      try {
+        groupManager.cancelFinalize(
+          request.params.groupId,
+          request.body.organizerToken,
+        )
+      } catch (cancelError) {
+        console.error('Group finalization could not be released:', cancelError)
+      }
+    }
+    response.status(error instanceof ValidationError ? 400 : 500).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Group order could not be finalized.',
+    })
+  }
+})
+
+app.get('/api/rewards/balance', (request, response) => {
+  try {
+    if (!config.rewardsEnabled) {
+      response.status(404).json({ error: 'Rewards are not currently enabled.' })
+      return
+    }
+    const profileId = String(request.query.profileId ?? '')
+    if (!retentionManager.isRewardsConsented(profileId)) {
+      response.status(403).json({
+        error: 'Rewards participation requires explicit consent.',
+      })
+      return
+    }
+    response.json({ balance: rewardsManager.balance(profileId) })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Rewards balance could not be loaded.',
+    })
+  }
+})
+
+app.get('/api/rewards/admin/rules', requireAdmin, (_request, response) => {
+  response.json({ rules: config.rewardRules })
+})
+
+app.patch('/api/rewards/admin/rules', requireAdmin, (request, response) => {
+  try {
+    const rules = rewardsManager.updateRules(request.body)
+    const previousRules = config.rewardRules
+    config.rewardRules = rules
+    try {
+      writeFileSync(
+        join(root, 'server', 'checkout-config.json'),
+        JSON.stringify(config, null, 2),
+      )
+    } catch (error) {
+      config.rewardRules = previousRules
+      rewardsManager.updateRules(previousRules)
+      throw error
+    }
+    response.json({ rules })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Reward rules could not be updated.',
+    })
+  }
+})
+
+app.get('/api/rewards/admin/ledger/:profileId', requireAdmin, (request, response) => {
+  try {
+    response.json({ balance: rewardsManager.balance(request.params.profileId) })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Rewards ledger could not be loaded.',
+    })
+  }
+})
+
+app.post('/api/rewards/admin/issue', requireAdmin, (request, response) => {
+  try {
+    if (!config.rewardsEnabled) {
+      throw new ValidationError('Rewards are not currently enabled.')
+    }
+    if (typeof request.body.reason !== 'string' || !request.body.reason.trim()) {
+      throw new ValidationError('A reason is required for reward issuance.')
+    }
+    const entry = rewardsManager.issue(
+      request.body.profileId,
+      request.body.points,
+      request.body.reason,
+      'admin',
+    )
+    response.status(201).json({
+      entry,
+      balance: rewardsManager.balance(request.body.profileId),
+    })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error ? error.message : 'Rewards could not be issued.',
+    })
+  }
+})
+
+app.post('/api/rewards/admin/adjust', requireAdmin, (request, response) => {
+  try {
+    if (typeof request.body.reason !== 'string' || !request.body.reason.trim()) {
+      throw new ValidationError('A reason is required for reward adjustments.')
+    }
+    const entry = rewardsManager.adjust(
+      request.body.profileId,
+      request.body.points,
+      request.body.reason,
+      'admin',
+    )
+    response.status(201).json({
+      entry,
+      balance: rewardsManager.balance(request.body.profileId),
+    })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Rewards could not be adjusted.',
+    })
+  }
+})
+
+app.post('/api/rewards/admin/expire', requireAdmin, (request, response) => {
+  try {
+    const expired = rewardsManager.expire(request.body.profileId)
+    response.json({
+      expired,
+      balance: rewardsManager.balance(request.body.profileId),
+    })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Rewards could not be expired.',
     })
   }
 })
@@ -298,11 +753,17 @@ const privateSeoRoutes = [
   '/gift-meals',
   '/reservations',
   '/catering',
+  '/gift-order',
+  '/gift',
+  '/group-order',
+  '/rewards',
 ]
 
 privateSeoRoutes.forEach((route) => {
   app.get(route, servePrivateSeo)
 })
+app.get('/group/:id', servePrivateSeo)
+app.get('/gift/:id', servePrivateSeo)
 
 app.get('/qr/:code', (request, response) => {
   qrManager.redirect(request, response)
@@ -428,6 +889,9 @@ function publicConfig() {
     deliveryEnabled: config.deliveryEnabled,
     pickupEnabled: config.pickupEnabled,
     scheduledEnabled: config.scheduledEnabled,
+    giftEnabled: config.giftEnabled,
+    groupEnabled: config.groupEnabled,
+    rewardsEnabled: config.rewardsEnabled,
     tableEnabled: config.tableEnabled,
     paymentMethods: enabledPaymentMethods().map((method) => ({
       id: method.id,
@@ -436,6 +900,7 @@ function publicConfig() {
       providerMethod: method.providerMethod,
       tableOnly: method.tableOnly === true,
     })),
+    rewardRules: config.rewardRules,
   }
 }
 
@@ -606,6 +1071,44 @@ function buildQuote(body) {
     )
   }
 
+  const rewardPoints = body.rewardPoints ?? 0
+  if (!Number.isSafeInteger(rewardPoints) || rewardPoints < 0) {
+    throw new ValidationError('The reward-points amount is invalid.')
+  }
+  let rewardDiscountKobo = 0
+  if (rewardPoints > 0) {
+    if (!config.rewardsEnabled) {
+      throw new ValidationError('Rewards are not currently enabled.')
+    }
+    if (
+      typeof body.rewardProfileId !== 'string' ||
+      body.rewardProfileId.length < 10 ||
+      body.rewardProfileId.length > 100 ||
+      !/^[a-zA-Z0-9_-]+$/.test(body.rewardProfileId) ||
+      !retentionManager.isRewardsConsented(body.rewardProfileId)
+    ) {
+      throw new ValidationError(
+        'Rewards redemption requires explicit participation consent.',
+      )
+    }
+    const redemptionRate = config.rewardRules.redemptionKoboPerPoint
+    if (!Number.isSafeInteger(redemptionRate) || redemptionRate < 1) {
+      throw new ValidationError('Rewards redemption is not currently available.')
+    }
+    if (rewardPoints > rewardsManager.balance(body.rewardProfileId).balance) {
+      throw new ValidationError('The rewards balance is insufficient.')
+    }
+    rewardDiscountKobo = rewardPoints * redemptionRate
+    if (!Number.isSafeInteger(rewardDiscountKobo)) {
+      throw new ValidationError('The reward discount amount is invalid.')
+    }
+    if (rewardDiscountKobo > subtotalKobo - discountKobo) {
+      throw new ValidationError(
+        'The selected points exceed the remaining eligible order value.',
+      )
+    }
+  }
+
   const deliveryFeeKobo =
     body.fulfillment.type === 'delivery'
       ? config.deliveryFeeKobo
@@ -614,12 +1117,18 @@ function buildQuote(body) {
         : 0
   const serviceFeeKobo = config.serviceFeeKobo
   const totalKobo =
-    subtotalKobo - discountKobo + deliveryFeeKobo + serviceFeeKobo
+    subtotalKobo -
+    discountKobo -
+    rewardDiscountKobo +
+    deliveryFeeKobo +
+    serviceFeeKobo
 
   return {
     items,
     subtotalKobo,
     discountKobo,
+    rewardDiscountKobo,
+    rewardPoints,
     deliveryFeeKobo,
     serviceFeeKobo,
     totalKobo,
@@ -681,6 +1190,150 @@ function validateCustomer(customer, fulfillment) {
   ) {
     throw new ValidationError('Choose a valid payment method.')
   }
+}
+
+async function createOrderRecord(body, options = {}) {
+  validateFulfillment(body.fulfillment)
+  validateCustomer(body.customer, body.fulfillment)
+  const quote = buildQuote(body)
+  const orderId = `HAV-${randomUUID().slice(0, 8).toUpperCase()}`
+  const paymentMethod = getPaymentMethod(body.customer.paymentMethod)
+  const campaignRecord = options.campaignCode
+    ? qrManager.getByCode(options.campaignCode)
+    : null
+  const attributionSource = campaignRecord
+    ? 'qr'
+    : body.attribution?.source === 'organic_search'
+      ? 'organic_search'
+      : body.attribution?.source === 'direct'
+        ? 'direct'
+        : 'unknown'
+  let rewardProfileId = null
+  if (config.rewardsEnabled && body.rewardProfileId) {
+    if (
+      typeof body.rewardProfileId !== 'string' ||
+      body.rewardProfileId.length < 10 ||
+      body.rewardProfileId.length > 100 ||
+      !/^[a-zA-Z0-9_-]+$/.test(body.rewardProfileId)
+    ) {
+      throw new ValidationError('Rewards profile identifier is invalid.')
+    }
+    if (retentionManager.isRewardsConsented(body.rewardProfileId)) {
+      rewardProfileId = body.rewardProfileId
+    }
+  }
+  const reference =
+    `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
+  const order = {
+    orderId,
+    paymentStatus: 'pending',
+    quote,
+    customer: {
+      name: body.customer.name,
+      phone: body.customer.phone,
+      email: body.customer.email ?? '',
+      address: body.customer.address ?? '',
+      notes: body.customer.notes,
+      paymentMethod: body.customer.paymentMethod,
+    },
+    fulfillment: body.fulfillment,
+    payment: {
+      provider: paymentMethod.type === 'provider' ? providerName : 'manual',
+      method: paymentMethod.id,
+      reference,
+      providerTransactionId: '',
+      authorizationUrl: '',
+      verifiedAt: null,
+    },
+    campaign: campaignRecord
+      ? {
+          code: campaignRecord.code,
+          campaignId: campaignRecord.campaignId,
+        }
+      : null,
+    attribution: {
+      source: attributionSource,
+      campaignCode: campaignRecord?.code ?? null,
+      campaignId: campaignRecord?.campaignId ?? null,
+    },
+    riderTrackingUrl: riderTrackingUrl
+      ? riderTrackingUrl.includes('{orderId}')
+        ? riderTrackingUrl.replace('{orderId}', orderId)
+        : `${riderTrackingUrl}?order=${encodeURIComponent(orderId)}`
+      : null,
+  }
+  Object.defineProperty(order, 'rewardProfileId', {
+    value: rewardProfileId,
+    enumerable: false,
+  })
+  createOrderLifecycle(order)
+
+  if (options.metadata) {
+    Object.assign(order, options.metadata)
+  }
+
+  if (quote.rewardPoints > 0) {
+    rewardsManager.redeem(
+      body.rewardProfileId,
+      quote.rewardPoints,
+      `Checkout redemption for ${orderId}`,
+      'customer',
+    )
+  }
+
+  if (paymentMethod.type === 'provider') {
+    try {
+      const initialization = await paymentProvider.initialize({
+        amountKobo: quote.totalKobo,
+        email: body.customer.email,
+        reference,
+        callbackUrl: `${callbackBaseUrl}/${providerName}`,
+        providerMethod: paymentMethod.providerMethod,
+        customer: body.customer,
+      })
+      order.payment.reference = initialization.reference
+      order.payment.providerTransactionId =
+        initialization.providerTransactionId
+      order.payment.authorizationUrl = initialization.authorizationUrl
+    } catch (paymentError) {
+      if (quote.rewardPoints > 0) {
+        try {
+          rewardsManager.adjust(
+            body.rewardProfileId,
+            quote.rewardPoints,
+            `Restore points after payment initialization failed for ${orderId}`,
+            'system',
+          )
+        } catch (reversalError) {
+          console.error('Reward redemption reversal failed:', reversalError)
+          throw new Error(
+            'Payment initialization failed and the reward-point reversal could not be recorded.',
+          )
+        }
+      }
+      throw paymentError
+    }
+  }
+
+  orders.set(orderId, order)
+  paymentReferences.set(order.payment.reference, order)
+  if (campaignRecord) {
+    qrManager.recordOrder({
+      code: campaignRecord.code,
+      orderId,
+      amountKobo: quote.totalKobo,
+    })
+  }
+  analyticsEvents.push({
+    event: 'order_completed',
+    source: attributionSource,
+    page: '/checkout',
+    orderId,
+    valueKobo: quote.totalKobo,
+    occurredAt: new Date().toISOString(),
+  })
+
+  return order
 }
 
 function getPaymentMethod(id) {
@@ -911,9 +1564,6 @@ app.post('/api/checkout/quote', (request, response) => {
 
 app.post('/api/checkout/order', async (request, response) => {
   try {
-    validateFulfillment(request.body.fulfillment)
-    validateCustomer(request.body.customer, request.body.fulfillment)
-    const quote = buildQuote(request.body)
     const requestHash = createHash('sha256')
       .update(JSON.stringify(request.body))
       .digest('hex')
@@ -930,94 +1580,8 @@ app.post('/api/checkout/order', async (request, response) => {
       return
     }
 
-    const orderId = `HAV-${randomUUID().slice(0, 8).toUpperCase()}`
-    const paymentMethod = getPaymentMethod(
-      request.body.customer.paymentMethod,
-    )
     const campaignCode = parseCookies(request.headers.cookie).haven_campaign
-    const campaignRecord = campaignCode
-      ? qrManager.getByCode(campaignCode)
-      : null
-    const requestedSource =
-      request.body.attribution?.source === 'organic_search'
-        ? 'organic_search'
-        : request.body.attribution?.source === 'direct'
-          ? 'direct'
-          : 'unknown'
-    const attributionSource = campaignRecord ? 'qr' : requestedSource
-    const reference = `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
-    const order = {
-      orderId,
-      paymentStatus: 'pending',
-      quote,
-      customer: {
-        name: request.body.customer.name,
-        phone: request.body.customer.phone,
-        email: request.body.customer.email ?? '',
-        address: request.body.customer.address ?? '',
-        notes: request.body.customer.notes,
-        paymentMethod: request.body.customer.paymentMethod,
-      },
-      fulfillment: request.body.fulfillment,
-      payment: {
-        provider: paymentMethod.type === 'provider' ? providerName : 'manual',
-        method: paymentMethod.id,
-        reference,
-        providerTransactionId: '',
-        authorizationUrl: '',
-        verifiedAt: null,
-      },
-      campaign: campaignRecord
-        ? {
-            code: campaignRecord.code,
-            campaignId: campaignRecord.campaignId,
-          }
-        : null,
-      attribution: {
-        source: attributionSource,
-        campaignCode: campaignRecord?.code ?? null,
-        campaignId: campaignRecord?.campaignId ?? null,
-      },
-      riderTrackingUrl: riderTrackingUrl
-        ? riderTrackingUrl.includes('{orderId}')
-          ? riderTrackingUrl.replace('{orderId}', orderId)
-          : `${riderTrackingUrl}?order=${encodeURIComponent(orderId)}`
-        : null,
-    }
-    createOrderLifecycle(order)
-
-    if (paymentMethod.type === 'provider') {
-      const initialization = await paymentProvider.initialize({
-        amountKobo: quote.totalKobo,
-        email: request.body.customer.email,
-        reference,
-        callbackUrl: `${callbackBaseUrl}/${providerName}`,
-        providerMethod: paymentMethod.providerMethod,
-        customer: request.body.customer,
-      })
-      order.payment.reference = initialization.reference
-      order.payment.providerTransactionId =
-        initialization.providerTransactionId
-      order.payment.authorizationUrl = initialization.authorizationUrl
-    }
-
-    orders.set(orderId, order)
-    paymentReferences.set(order.payment.reference, order)
-    if (campaignRecord) {
-      qrManager.recordOrder({
-        code: campaignRecord.code,
-        orderId,
-        amountKobo: quote.totalKobo,
-      })
-    }
-    analyticsEvents.push({
-      event: 'order_completed',
-      source: attributionSource,
-      page: '/checkout',
-      orderId,
-      valueKobo: quote.totalKobo,
-      occurredAt: new Date().toISOString(),
-    })
+    const order = await createOrderRecord(request.body, { campaignCode })
     if (idempotencyKey) {
       idempotentOrders.set(idempotencyKey, {
         requestHash,
@@ -1105,6 +1669,7 @@ app.post(
 )
 
 app.get('/api/payments/callback/:provider', async (request, response) => {
+  let paymentReturnUrl = ''
   try {
     if (request.params.provider !== providerName) {
       throw new ValidationError('The callback provider is not configured.')
@@ -1121,6 +1686,7 @@ app.get('/api/payments/callback/:provider', async (request, response) => {
     if (!order) {
       throw new ValidationError('Payment reference is not recognized.')
     }
+    paymentReturnUrl = order.paymentReturnUrl ?? ''
     const verification = await paymentProvider.verify({
       reference: String(reference),
       providerTransactionId: String(providerTransactionId),
@@ -1135,12 +1701,13 @@ app.get('/api/payments/callback/:provider', async (request, response) => {
       status: verification.status,
     })
     response.redirect(
-      `${frontendUrl}/checkout?payment=verified&order=${encodeURIComponent(order.orderId)}`,
+      paymentReturnUrl ||
+        `${frontendUrl}/checkout?payment=verified&order=${encodeURIComponent(order.orderId)}`,
     )
   } catch (error) {
     console.error(error)
     response.redirect(
-      `${frontendUrl}/checkout?payment=failed`,
+      paymentReturnUrl || `${frontendUrl}/checkout?payment=failed`,
     )
   }
 })

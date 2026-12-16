@@ -8,6 +8,10 @@ type CheckoutConfig = {
   pickupEnabled: boolean
   scheduledEnabled: boolean
   tableEnabled: boolean
+  rewardsEnabled: boolean
+  rewardRules: {
+    redemptionKoboPerPoint: number
+  }
   paymentMethods: Array<{
     id: string
     label: string
@@ -29,10 +33,19 @@ type CheckoutQuote = {
   items: QuoteLine[]
   subtotalKobo: number
   discountKobo: number
+  rewardDiscountKobo: number
+  rewardPoints: number
   deliveryFeeKobo: number
   serviceFeeKobo: number
   totalKobo: number
   discountCode: string | null
+}
+
+function retentionProfileId() {
+  const value = JSON.parse(
+    localStorage.getItem('haven-retention-profile-id') ?? '""',
+  )
+  return typeof value === 'string' ? value : ''
 }
 
 type OrderResult = {
@@ -86,7 +99,9 @@ export function CheckoutPage({
   const [config, setConfig] = useState<CheckoutConfig | null>(null)
   const [configError, setConfigError] = useState('')
   const [quote, setQuote] = useState<CheckoutQuote | null>(null)
+  const [quoteKey, setQuoteKey] = useState('')
   const [quoteError, setQuoteError] = useState('')
+  const [quoteErrorKey, setQuoteErrorKey] = useState('')
   const tableParam = useMemo(
     () => new URLSearchParams(window.location.search).get('table'),
     [],
@@ -98,6 +113,8 @@ export function CheckoutPage({
   const [scheduledAt, setScheduledAt] = useState('')
   const [discountInput, setDiscountInput] = useState('')
   const [discountCode, setDiscountCode] = useState('')
+  const [rewardPoints, setRewardPoints] = useState('0')
+  const [rewardsBalance, setRewardsBalance] = useState<number | null>(null)
   const [name, setName] = useState(customer.name)
   const [email, setEmail] = useState(customer.email)
   const [phone, setPhone] = useState(customer.phone)
@@ -126,7 +143,21 @@ export function CheckoutPage({
       })),
     [cart],
   )
-  const quoteLoading = Boolean(config && cart.length > 0 && !quote && !quoteError)
+  const currentQuoteKey = JSON.stringify({
+    items: requestItems,
+    fulfillment,
+    scheduledAt,
+    tableId,
+    discountCode,
+    rewardPoints: Number(rewardPoints) || 0,
+    rewardProfileId: retentionProfileId(),
+  })
+  const quoteIsCurrent = quote !== null && quoteKey === currentQuoteKey
+  const currentQuoteError =
+    quoteErrorKey === currentQuoteKey ? quoteError : ''
+  const quoteLoading = Boolean(
+    config && cart.length > 0 && !quoteIsCurrent && !currentQuoteError,
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -157,6 +188,39 @@ export function CheckoutPage({
       })
     return () => controller.abort()
   }, [tableParam])
+
+  useEffect(() => {
+    if (!config?.rewardsEnabled) return
+    const profileId = retentionProfileId()
+    if (!profileId) return
+    const controller = new AbortController()
+    fetch(`/api/rewards/balance?profileId=${encodeURIComponent(profileId)}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (response.status === 403 || response.status === 404) return null
+        const result = (await response.json()) as {
+          error?: string
+          balance?: { balance: number }
+        }
+        if (!response.ok || !result.balance) {
+          throw new Error(result.error ?? 'Rewards balance could not be loaded.')
+        }
+        return result.balance.balance
+      })
+      .then((balance) => {
+        if (balance !== null) setRewardsBalance(balance)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setOrderError(
+          error instanceof Error
+            ? error.message
+            : 'Rewards balance could not be loaded.',
+        )
+      })
+    return () => controller.abort()
+  }, [config?.rewardsEnabled])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -193,6 +257,7 @@ export function CheckoutPage({
       return
     }
     const controller = new AbortController()
+    const requestKey = currentQuoteKey
     fetch('/api/checkout/quote', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -205,6 +270,8 @@ export function CheckoutPage({
           tableId: fulfillment === 'table' ? tableId : undefined,
         },
         discountCode,
+        rewardPoints: Number(rewardPoints) || 0,
+        rewardProfileId: retentionProfileId() || undefined,
         attribution: {
           source: checkoutAttributionSource(),
         },
@@ -222,6 +289,7 @@ export function CheckoutPage({
           throw new Error('The checkout total was not returned.')
         }
         setQuote(result.quote)
+        setQuoteKey(requestKey)
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
@@ -231,21 +299,24 @@ export function CheckoutPage({
             ? error.message
             : 'The checkout total could not be calculated.',
         )
+        setQuoteErrorKey(requestKey)
       })
     return () => controller.abort()
   }, [
     cart.length,
     config,
+    currentQuoteKey,
     discountCode,
     fulfillment,
     requestItems,
+    rewardPoints,
     scheduledAt,
     tableId,
   ])
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!quote || !config) return
+    if (!quoteIsCurrent || !quote || !config) return
     setSubmitting(true)
     setOrderError('')
     setOrderResult(null)
@@ -264,6 +335,7 @@ export function CheckoutPage({
             tableId: fulfillment === 'table' ? tableId : undefined,
           },
           discountCode,
+          rewardPoints: Number(rewardPoints) || 0,
           customer: {
             name,
             email,
@@ -272,6 +344,7 @@ export function CheckoutPage({
             notes,
             paymentMethod,
           },
+          rewardProfileId: retentionProfileId() || undefined,
         }),
       })
       const result = (await response.json()) as {
@@ -511,13 +584,38 @@ export function CheckoutPage({
               </button>
             </div>
           </fieldset>
+
+          {rewardsBalance !== null &&
+            rewardsBalance > 0 &&
+            (config?.rewardRules.redemptionKoboPerPoint ?? 0) > 0 && (
+              <fieldset>
+                <legend>Haven Rewards</legend>
+                <label>
+                  Points to use ({rewardsBalance} available)
+                  <input
+                    type="number"
+                    min="0"
+                    max={rewardsBalance}
+                    step="1"
+                    value={rewardPoints}
+                    onChange={(event) => setRewardPoints(event.target.value)}
+                  />
+                </label>
+                <small>
+                  {formatNaira(
+                    config?.rewardRules.redemptionKoboPerPoint ?? 0,
+                  )} off
+                  per point. Your balance is checked again when ordering.
+                </small>
+              </fieldset>
+            )}
         </div>
 
         <aside className="checkout-summary">
           <h2>Your order</h2>
           {quoteLoading && <p>Checking prices and availability…</p>}
-          {quoteError && <p className="checkout-error" role="alert">{quoteError}</p>}
-          {quote && (
+          {currentQuoteError && <p className="checkout-error" role="alert">{currentQuoteError}</p>}
+          {quoteIsCurrent && quote && (
             <>
               <div className="checkout-lines">
                 {quote.items.map((line) => (
@@ -565,6 +663,12 @@ export function CheckoutPage({
                       : formatNaira(0)}
                   </dd>
                 </div>
+                {quote.rewardDiscountKobo > 0 && (
+                  <div>
+                    <dt>Rewards ({quote.rewardPoints} points)</dt>
+                    <dd>-{formatNaira(quote.rewardDiscountKobo)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>{fulfillment === 'delivery' ? 'Delivery fee' : 'Pickup fee'}</dt>
                   <dd>{formatNaira(quote.deliveryFeeKobo)}</dd>
@@ -584,7 +688,7 @@ export function CheckoutPage({
           <button
             className="primary-button checkout-confirm"
             type="submit"
-            disabled={!quote || quoteLoading || submitting}
+            disabled={!quoteIsCurrent || quoteLoading || submitting}
           >
             {submitting ? 'Submitting…' : 'Confirm order'}
           </button>

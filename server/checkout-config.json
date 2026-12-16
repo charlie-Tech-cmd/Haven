@@ -3,9 +3,18 @@
   "pickupEnabled": true,
   "tableEnabled": false,
   "scheduledEnabled": true,
+  "giftEnabled": true,
+  "groupEnabled": true,
+  "rewardsEnabled": true,
   "deliveryFeeKobo": 0,
   "pickupFeeKobo": 0,
   "serviceFeeKobo": 0,
+  "rewardRules": {
+    "repeatOrderPoints": 10,
+    "pointsPerKobo": 0,
+    "redemptionKoboPerPoint": 0,
+    "expirationDays": 365
+  },
   "discountCodes": [
     {
       "code": "HAVEN10",

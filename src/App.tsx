@@ -41,6 +41,13 @@ import {
 import type { CartAdd, CartEntry } from './cart'
 import { cartEntryKey } from './cart'
 import { CheckoutPage } from './Checkout'
+import {
+  GiftStatusPage,
+  GiftOrderPage,
+  GroupOrderPage,
+  RewardsAdminPanel,
+  RewardsPage,
+} from './OrderServices'
 import './App.css'
 
 declare global {
@@ -3160,6 +3167,7 @@ function AdminDashboard({
           </label>
         ))}
       </div>
+      <RewardsAdminPanel />
       <QrAdminPanel />
     </section>
   )
@@ -3380,6 +3388,11 @@ function AppShell() {
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/packaging" element={<PackagingLanding />} />
           <Route path="/feedback" element={<FeedbackPage />} />
+          <Route path="/gift-order" element={<GiftOrderPage menuItems={menuItems} />} />
+          <Route path="/gift/:id" element={<GiftStatusPage />} />
+          <Route path="/group-order" element={<GroupOrderPage menuItems={menuItems} />} />
+          <Route path="/group/:id" element={<GroupOrderPage menuItems={menuItems} />} />
+          <Route path="/rewards" element={<RewardsPage />} />
           <Route path="/track-order" element={<TrackingPage />} />
           <Route path="/account" element={
             <AccountPage

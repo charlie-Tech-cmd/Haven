@@ -1,5 +1,16 @@
-export function createRetentionManager(catalog) {
-  const profiles = new Map()
+import { loadJson, saveJson } from './json-store.js'
+
+export function createRetentionManager(catalog, { filePath } = {}) {
+  const persisted = loadJson(filePath, [])
+  if (!Array.isArray(persisted)) {
+    throw new Error('Retention-profile storage is invalid.')
+  }
+  const profiles = new Map(
+    persisted.map((profile) => [
+      profile.profileId,
+      { ...profile, rewards: [] },
+    ]),
+  )
 
   function validateProfileId(profileId) {
     if (
@@ -38,7 +49,9 @@ export function createRetentionManager(catalog) {
     favoriteCombinations,
   }) {
     validateProfileId(profileId)
-    const profile = profiles.get(profileId) ?? {
+    const storedProfile = profiles.get(profileId)
+    const previousProfile = storedProfile ? structuredClone(storedProfile) : null
+    const profile = previousProfile ?? {
       profileId,
       recommendationConsent: false,
       rewardsConsent: false,
@@ -64,17 +77,23 @@ export function createRetentionManager(catalog) {
 
     if (profile.rewardsConsent && !profile.joinedAt) {
       profile.joinedAt = new Date().toISOString()
-      profile.rewards.push({
-        id: `HAVEN-${profileId.slice(-8).toUpperCase()}`,
-        status: 'joined',
-        eligibleOffers: [],
-      })
     }
+    profile.rewards = []
     if (!profile.rewardsConsent) {
       profile.joinedAt = null
       profile.rewards = []
     }
     profiles.set(profileId, profile)
+    try {
+      saveJson(filePath, [...profiles.values()])
+    } catch (error) {
+      if (previousProfile) {
+        profiles.set(profileId, previousProfile)
+      } else {
+        profiles.delete(profileId)
+      }
+      throw error
+    }
     return publicProfile(profile)
   }
 
@@ -83,7 +102,7 @@ export function createRetentionManager(catalog) {
       profileId: profile.profileId,
       recommendationConsent: profile.recommendationConsent,
       rewardsConsent: profile.rewardsConsent,
-      rewards: profile.rewards,
+      rewards: [],
       joinedAt: profile.joinedAt,
     }
   }
@@ -92,6 +111,11 @@ export function createRetentionManager(catalog) {
     validateProfileId(profileId)
     const profile = profiles.get(profileId)
     return profile ? publicProfile(profile) : null
+  }
+
+  function isRewardsConsented(profileId) {
+    validateProfileId(profileId)
+    return Boolean(profiles.get(profileId)?.rewardsConsent)
   }
 
   function recommendations(profileId) {
@@ -147,6 +171,7 @@ export function createRetentionManager(catalog) {
   return {
     saveConsent,
     getProfile,
+    isRewardsConsented,
     recommendations,
   }
 }
