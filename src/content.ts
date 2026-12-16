@@ -7,7 +7,23 @@ export type CoreValue = {
 export type BrandContent = {
   mission: string
   vision: string
+  story: string
   values: CoreValue[]
+}
+
+export type SitePolicies = {
+  published: boolean
+  ordering: string
+  cancellations: string
+  delivery: string
+  refunds: string
+  privacy: string
+  feedback: string
+}
+
+export type PageMetadata = {
+  title: string
+  description: string
 }
 
 export type AdminSettings = {
@@ -24,7 +40,9 @@ export type AdminSettings = {
     address: string
     hours: string
     serviceArea: string
+    whatsapp: string
   }
+  socialLinks: Record<string, string>
 }
 
 export const defaultBrandContent: BrandContent = {
@@ -32,6 +50,8 @@ export const defaultBrandContent: BrandContent = {
     'Our mission is to serve delicious, quality meals with thoughtful service, creating satisfying food experiences that make every customer feel valued.',
   vision:
     'Our vision is to build Haven Kitchen Concept into a trusted and memorable food brand known for quality, satisfaction, hospitality, and meaningful connections with the people we serve.',
+  story:
+    'Haven Kitchen Concept brings thoughtful food, clear discovery and genuine hospitality together.',
   values: [
     {
       id: 'quality',
@@ -92,8 +112,26 @@ export const defaultSettings: AdminSettings = {
     address: '',
     hours: '',
     serviceArea: 'Nigeria',
+    whatsapp: '',
+  },
+  socialLinks: {
+    instagram: '',
+    facebook: '',
+    tiktok: '',
   },
 }
+
+export const defaultSitePolicies: SitePolicies = {
+  published: false,
+  ordering: '',
+  cancellations: '',
+  delivery: '',
+  refunds: '',
+  privacy: '',
+  feedback: '',
+}
+
+export const defaultPageMetadata: Record<string, PageMetadata> = {}
 
 export const brandContentKey = 'haven-published-brand-content'
 export const settingsKey = 'haven-published-settings'

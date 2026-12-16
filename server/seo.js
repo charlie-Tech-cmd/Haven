@@ -48,7 +48,7 @@ function breadcrumbJsonLd(origin, items) {
   }
 }
 
-function restaurantJsonLd(origin) {
+function restaurantJsonLd(origin, contact = {}) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Restaurant',
@@ -56,13 +56,23 @@ function restaurantJsonLd(origin) {
     alternateName: 'Haven',
     slogan: 'where Taste meet satisfaction',
     url: publicUrl(origin, '/'),
-    areaServed: 'Nigeria',
+    areaServed: contact.serviceArea || 'Nigeria',
     servesCuisine: ['Nigerian', 'Contemporary Nigerian'],
     hasMenu: publicUrl(origin, '/menu'),
+    ...(contact.phone ? { telephone: contact.phone } : {}),
+    ...(contact.email ? { email: contact.email } : {}),
+    ...(contact.address
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            streetAddress: contact.address,
+          },
+        }
+      : {}),
   }
 }
 
-function pageDefinitions(catalog, moments) {
+function pageDefinitions(catalog, moments, site = {}) {
   const categories = [...new Set(catalog.map((item) => item.category))]
   const categoryPages = categories.map((category) => ({
     path: `/menu/category/${slugify(category)}`,
@@ -91,7 +101,7 @@ function pageDefinitions(catalog, moments) {
     moment,
   }))
 
-  return {
+  const pages = {
     '/': {
       path: '/',
       title: 'Haven Kitchen Concept | where Taste meet satisfaction',
@@ -204,6 +214,25 @@ function pageDefinitions(catalog, moments) {
     ...Object.fromEntries(itemPages.map((page) => [page.path, page])),
     ...Object.fromEntries(momentPages.map((page) => [page.path, page])),
   }
+  const brand = site.brand ?? {}
+  if (brand.story) pages['/about'].intro = brand.story
+  if (brand.mission) pages['/mission'].intro = brand.mission
+  if (brand.vision) pages['/vision'].intro = brand.vision
+  if (Array.isArray(brand.values)) {
+    pages['/values'].intro = brand.values
+      .map((value) => value.title)
+      .filter(Boolean)
+      .join(', ')
+  }
+  for (const [path, metadata] of Object.entries(site.seo ?? {})) {
+    if (!pages[path] || !metadata) continue
+    pages[path] = {
+      ...pages[path],
+      title: metadata.title || pages[path].title,
+      description: metadata.description || pages[path].description,
+    }
+  }
+  return pages
 }
 
 function renderBreadcrumbs(origin, path, page) {
@@ -243,7 +272,7 @@ function renderMenuItem(item) {
   `
 }
 
-function renderPublicContent(origin, path, page, catalog, moments) {
+function renderPublicContent(origin, path, page, catalog, moments, site) {
   const breadcrumb = renderBreadcrumbs(origin, path, page)
   let body = ''
 
@@ -283,6 +312,27 @@ function renderPublicContent(origin, path, page, catalog, moments) {
           `<article><h2><a href="/moments/${escapeAttribute(moment.slug)}">${escapeHtml(moment.title)}</a></h2><p>${escapeHtml(moment.description)}</p></article>`,
       )
       .join('')
+  } else if (path === '/about' && site.brand?.story) {
+    body = `<section><p>${escapeHtml(site.brand.story)}</p></section>`
+  } else if (path === '/values' && Array.isArray(site.brand?.values)) {
+    body = site.brand.values
+      .map(
+        (value) =>
+          `<section><h2>${escapeHtml(value.title)}</h2><p>${escapeHtml(value.description)}</p></section>`,
+      )
+      .join('')
+  } else if (path === '/contact') {
+    const contact = site.settings?.contact ?? {}
+    const fields = [
+      ['Telephone', contact.phone],
+      ['Email', contact.email],
+      ['Address', contact.address],
+      ['Service area', contact.serviceArea],
+      ['Opening hours', contact.hours],
+    ].filter(([, value]) => value)
+    body = fields.length
+      ? `<dl>${fields.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>`
+      : '<p>Verified business contact details have not yet been published.</p>'
   } else if (path === '/') {
     body = `
       <section>
@@ -318,7 +368,7 @@ function renderPublicContent(origin, path, page, catalog, moments) {
   }
 
   const jsonLd = [
-    restaurantJsonLd(origin),
+    restaurantJsonLd(origin, site.settings?.contact),
     breadcrumb.jsonLd,
   ]
   if (page.item) {
@@ -360,10 +410,11 @@ function injectSeoHtml({
   moments,
   verification,
   analyticsId,
+  site,
 }) {
   const canonical = publicUrl(origin, path)
   const socialImage = publicUrl(origin, '/og-image.svg')
-  const content = renderPublicContent(origin, path, page, catalog, moments)
+  const content = renderPublicContent(origin, path, page, catalog, moments, site)
   const structuredData = content.jsonLd
     .map((data) => JSON.stringify(data))
     .join(',')
@@ -427,7 +478,13 @@ export function createSeoModule({
   const template =
     providedTemplate ??
     readFileSync(join(root, 'dist', 'index.html'), 'utf8')
-  const pages = pageDefinitions(catalog, moments)
+  let siteContent = {}
+  let pages = pageDefinitions(catalog, moments, siteContent)
+
+  function update(nextSite) {
+    siteContent = nextSite ?? {}
+    pages = pageDefinitions(catalog, moments, siteContent)
+  }
 
   function resolve(pathname) {
     const path = pathname.replace(/\/+$/, '') || '/'
@@ -447,6 +504,7 @@ export function createSeoModule({
       moments,
       verification,
       analyticsId,
+      site: siteContent,
       ...options,
     })
   }
@@ -503,6 +561,7 @@ export function createSeoModule({
       moments,
       verification,
       analyticsId,
+      site: siteContent,
     })
     html = html.replace(
       '</head>',
@@ -528,6 +587,7 @@ export function createSeoModule({
       moments,
       verification,
       analyticsId,
+      site: siteContent,
     })
     html = html.replace(
       '</head>',
@@ -538,6 +598,7 @@ export function createSeoModule({
 
   return {
     resolve,
+    update,
     render,
     sitemapXml,
     robotsTxt,

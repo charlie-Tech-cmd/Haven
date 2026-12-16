@@ -13,10 +13,12 @@ import {
 import type {
   AdminSettings,
   BrandContent,
+  PageMetadata,
 } from './content'
 import {
   brandContentKey,
   defaultBrandContent,
+  defaultPageMetadata,
   defaultSettings,
   draftBrandContentKey,
   draftSettingsKey,
@@ -41,6 +43,7 @@ import {
 import type { CartAdd, CartEntry } from './cart'
 import { cartEntryKey } from './cart'
 import { CheckoutPage } from './Checkout'
+import { KitchenDisplay } from './AdminOperations'
 import {
   GiftStatusPage,
   GiftOrderPage,
@@ -101,6 +104,26 @@ function currentCampaignCode() {
   return new URLSearchParams(window.location.search).get('campaign')
 }
 
+function currentAttributionSource(): 'qr' | 'organic_search' | 'direct' | 'unknown' {
+  if (currentCampaignCode()) return 'qr'
+  if (!document.referrer) return 'direct'
+  try {
+    const referrer = new URL(document.referrer)
+    if (referrer.origin === window.location.origin) return 'direct'
+    if (
+      /(^|\.)google\./i.test(referrer.hostname) ||
+      /(^|\.)bing\./i.test(referrer.hostname) ||
+      /(^|\.)duckduckgo\./i.test(referrer.hostname) ||
+      /(^|\.)yahoo\./i.test(referrer.hostname)
+    ) {
+      return 'organic_search'
+    }
+    return 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
 function trackQrEvent(
   event: 'landing' | 'menu_view' | 'add_to_cart',
   code = currentCampaignCode(),
@@ -118,11 +141,16 @@ function trackQrEvent(
 }
 
 function trackAnalyticsEvent(
-  event: 'organic_landing' | 'menu_view' | 'add_to_cart' | 'order_completed',
+  event:
+    | 'organic_landing'
+    | 'menu_view'
+    | 'moment_view'
+    | 'add_to_cart'
+    | 'order_completed',
   details: Record<string, string | number> = {},
 ) {
   const eventId = crypto.randomUUID()
-  const source = currentCampaignCode() ? 'qr' : 'organic'
+  const source = currentAttributionSource()
   void fetch('/api/analytics/event', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -154,9 +182,11 @@ function ScrollToTop() {
 function DocumentSeo({
   menuItems,
   moments,
+  pageMetadata,
 }: {
   menuItems: MenuItem[]
   moments: HavenMoment[]
+  pageMetadata: Record<string, PageMetadata>
 }) {
   const location = useLocation()
   useEffect(() => {
@@ -210,12 +240,16 @@ function DocumentSeo({
           'Read frequently asked questions about the Haven menu and ordering experience.',
       },
     }
-    const metadata = item
+    const defaultMetadata = item
       ? {
           title: `${item.name} | Haven Kitchen Concept`,
           description: item.description,
         }
-      : moment
+      : undefined
+    const metadata =
+      pageMetadata[path] ??
+      defaultMetadata ??
+      (moment
         ? {
             title: `${moment.title} | Haven Moments`,
             description: moment.description,
@@ -224,7 +258,7 @@ function DocumentSeo({
             title: 'Haven Kitchen Concept',
             description:
               'Discover Haven meals and convenient food experiences.',
-          }
+          })
     document.title = metadata.title
     const description = document.querySelector<HTMLMetaElement>(
       'meta[name="description"]',
@@ -247,6 +281,7 @@ function DocumentSeo({
       '/checkout',
       '/track-order',
       '/admin',
+      '/kitchen',
       '/feedback',
       '/packaging',
       '/promotions',
@@ -275,7 +310,7 @@ function DocumentSeo({
         ? 'noindex,nofollow,noarchive'
         : 'index,follow',
     )
-  }, [location.pathname, menuItems, moments])
+  }, [location.pathname, menuItems, moments, pageMetadata])
   return null
 }
 
@@ -3319,6 +3354,9 @@ function AppShell() {
   const [moments, setMoments] = useState<HavenMoment[]>(() =>
     readStored(momentsKey, defaultMoments),
   )
+  const [pageMetadata] = useState<Record<string, PageMetadata>>(
+    () => defaultPageMetadata,
+  )
   const [customer, setCustomer] = useState<CustomerProfile>(() =>
     readStored(customerKey, defaultCustomerProfile),
   )
@@ -3370,7 +3408,11 @@ function AppShell() {
   return (
     <div className="site-shell">
       <ScrollToTop />
-      <DocumentSeo menuItems={menuItems} moments={moments} />
+      <DocumentSeo
+        menuItems={menuItems}
+        moments={moments}
+        pageMetadata={pageMetadata}
+      />
       <Header cartCount={cartCount} onOpenCart={() => setCartOpen(true)} />
       <main>
         <Routes>
@@ -3447,6 +3489,7 @@ function AppShell() {
             }
           />
           <Route path="/admin" element={<AdminDashboard brand={brand} settings={settings} menuItems={menuItems} moments={moments} onPublish={publish} onMenuPublish={setMenuItems} onMomentsPublish={setMoments} />} />
+          <Route path="/kitchen" element={<KitchenDisplay />} />
           <Route path="*" element={<PageHero kicker="404" title="This page was not found." description="Return to Haven to continue exploring." />} />
         </Routes>
       </main>

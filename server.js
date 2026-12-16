@@ -25,6 +25,7 @@ import {
   createGroupManager,
 } from './server/gift-group.js'
 import { createRewardsManager } from './server/rewards.js'
+import { createAdminManager } from './server/admin-manager.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
@@ -35,11 +36,21 @@ const dataDirectory = process.env.HAVEN_DATA_DIR
 const catalog = JSON.parse(
   readFileSync(join(root, 'server', 'catalog.json'), 'utf8'),
 )
-const moments = JSON.parse(
+const configuredMoments = JSON.parse(
   readFileSync(join(root, 'server', 'moments.json'), 'utf8'),
 )
+const moments = configuredMoments.map((moment) => ({
+  ...moment,
+  id: moment.slug,
+  active: true,
+  suggestedExtraIds: [],
+  scheduledService: false,
+}))
 const redirectRules = JSON.parse(
   readFileSync(join(root, 'server', 'redirects.json'), 'utf8'),
+)
+const siteDefaults = JSON.parse(
+  readFileSync(join(root, 'server', 'site-defaults.json'), 'utf8'),
 )
 const config = JSON.parse(
   readFileSync(join(root, 'server', 'checkout-config.json'), 'utf8'),
@@ -52,14 +63,45 @@ config.rewardRules = {
   ...config.rewardRules,
 }
 const tableEnabled = process.env.HAVEN_TABLE_QR_ENABLED === 'true'
+const reservationsEnabled =
+  tableEnabled && process.env.HAVEN_RESERVATIONS_ENABLED === 'true'
 config.tableEnabled = tableEnabled
+config.reservationsEnabled = reservationsEnabled
+const adminManager = createAdminManager({
+  filePath: join(dataDirectory, 'restaurant-admin.json'),
+  staffFilePath: join(dataDirectory, 'restaurant-staff.json'),
+  adminToken: process.env.HAVEN_ADMIN_TOKEN ?? '',
+  initialState: {
+    site: siteDefaults,
+    menuItems: catalog,
+    moments,
+  },
+  reservationsEnabled,
+})
+const persistedSite = adminManager.getSite()
+catalog.splice(0, catalog.length, ...persistedSite.menuItems)
+moments.splice(
+  0,
+  moments.length,
+  ...persistedSite.moments.map((moment) => ({ ...moment, slug: moment.id })),
+)
 const orders = new Map()
 const paymentReferences = new Map()
 const paymentEvents = new Map()
 const idempotentOrders = new Map()
-const feedbacks = new Map()
-const analyticsEvents = []
-const analyticsEventIds = new Set()
+const feedbacks = new Map(
+  adminManager.listFeedback().map((entry) => [entry.id, entry]),
+)
+const analyticsEvents = adminManager.analyticsEvents()
+const analyticsEventIds = new Set(
+  analyticsEvents.map((event) => event.eventId).filter(Boolean),
+)
+const analyticsOrders = new Set(
+  analyticsEvents
+    .filter((event) => event.event === 'order_completed')
+    .map((event) => event.orderId)
+    .filter(Boolean),
+)
 const providerName = getConfiguredProviderName()
 const paymentProvider = createPaymentProvider(providerName)
 const notificationProvider = createNotificationProvider()
@@ -102,6 +144,7 @@ const seoManager = createSeoModule({
       ? process.env.HAVEN_GA_MEASUREMENT_ID ?? ''
       : '',
 })
+seoManager.update(persistedSite.site)
 
 function providerMethodsAvailable() {
   return providerName !== 'manual' && paymentProvider.configured
@@ -160,6 +203,35 @@ function setOrderStatus(order, status, reason = '', actor = 'system') {
     )
   }
   transitionOrder(order, status, reason, actor)
+  if (
+    ['delivered', 'collected', 'served'].includes(status) &&
+    !analyticsOrders.has(order.orderId)
+  ) {
+    const event = {
+      event: 'order_completed',
+      eventId: randomUUID(),
+      source: order.attribution?.source ?? 'unknown',
+      page: '/checkout',
+      orderId: order.orderId,
+      valueKobo: order.quote.totalKobo,
+      occurredAt: new Date().toISOString(),
+    }
+    try {
+      adminManager.recordAnalyticsEvent(event)
+      analyticsEvents.push(event)
+      analyticsEventIds.add(event.eventId)
+      analyticsOrders.add(order.orderId)
+      if (order.campaign?.code) {
+        qrManager.recordOrder({
+          code: order.campaign.code,
+          orderId: order.orderId,
+          amountKobo: order.quote.totalKobo,
+        })
+      }
+    } catch (error) {
+      console.error('Order completion analytics could not be recorded:', error)
+    }
+  }
   queueOrderNotification(order, status)
   return order
 }
@@ -525,11 +597,11 @@ app.get('/api/rewards/balance', (request, response) => {
   }
 })
 
-app.get('/api/rewards/admin/rules', requireAdmin, (_request, response) => {
+app.get('/api/rewards/admin/rules', requirePermission('rewards'), (_request, response) => {
   response.json({ rules: config.rewardRules })
 })
 
-app.patch('/api/rewards/admin/rules', requireAdmin, (request, response) => {
+app.patch('/api/rewards/admin/rules', requirePermission('rewards'), (request, response) => {
   try {
     const rules = rewardsManager.updateRules(request.body)
     const previousRules = config.rewardRules
@@ -555,7 +627,7 @@ app.patch('/api/rewards/admin/rules', requireAdmin, (request, response) => {
   }
 })
 
-app.get('/api/rewards/admin/ledger/:profileId', requireAdmin, (request, response) => {
+app.get('/api/rewards/admin/ledger/:profileId', requirePermission('rewards'), (request, response) => {
   try {
     response.json({ balance: rewardsManager.balance(request.params.profileId) })
   } catch (error) {
@@ -568,7 +640,7 @@ app.get('/api/rewards/admin/ledger/:profileId', requireAdmin, (request, response
   }
 })
 
-app.post('/api/rewards/admin/issue', requireAdmin, (request, response) => {
+app.post('/api/rewards/admin/issue', requirePermission('rewards'), (request, response) => {
   try {
     if (!config.rewardsEnabled) {
       throw new ValidationError('Rewards are not currently enabled.')
@@ -594,7 +666,7 @@ app.post('/api/rewards/admin/issue', requireAdmin, (request, response) => {
   }
 })
 
-app.post('/api/rewards/admin/adjust', requireAdmin, (request, response) => {
+app.post('/api/rewards/admin/adjust', requirePermission('rewards'), (request, response) => {
   try {
     if (typeof request.body.reason !== 'string' || !request.body.reason.trim()) {
       throw new ValidationError('A reason is required for reward adjustments.')
@@ -619,7 +691,7 @@ app.post('/api/rewards/admin/adjust', requireAdmin, (request, response) => {
   }
 })
 
-app.post('/api/rewards/admin/expire', requireAdmin, (request, response) => {
+app.post('/api/rewards/admin/expire', requirePermission('rewards'), (request, response) => {
   try {
     const expired = rewardsManager.expire(request.body.profileId)
     response.json({
@@ -778,93 +850,6 @@ app.post('/api/analytics/qr-event', (request, response) => {
       eventId: request.body.eventId,
       visitorId,
     })
-
-    app.post('/api/analytics/event', (request, response) => {
-      const allowedEvents = new Set([
-        'organic_landing',
-        'menu_view',
-        'add_to_cart',
-        'order_completed',
-      ])
-      const event = request.body.event
-      const eventId = request.body.eventId
-      if (
-        !allowedEvents.has(event) ||
-        typeof eventId !== 'string' ||
-        eventId.length < 10 ||
-        eventId.length > 100
-      ) {
-        response.status(400).json({
-          error: 'Analytics event is invalid.',
-        })
-        return
-      }
-      if (analyticsEventIds.has(eventId)) {
-        response.json({ recorded: false })
-        return
-      }
-      analyticsEventIds.add(eventId)
-      analyticsEvents.push({
-        event,
-        source:
-          request.body.source === 'qr' ? 'qr' : 'organic',
-        page:
-          typeof request.body.page === 'string'
-            ? request.body.page.slice(0, 120)
-            : '/',
-        orderId:
-          typeof request.body.orderId === 'string'
-            ? request.body.orderId.slice(0, 80)
-            : null,
-        valueKobo:
-          Number.isInteger(request.body.valueKobo)
-            ? request.body.valueKobo
-            : null,
-        occurredAt: new Date().toISOString(),
-      })
-      response.json({ recorded: true })
-    })
-
-    app.post('/api/feedback', (request, response) => {
-      const name =
-        typeof request.body.name === 'string'
-          ? request.body.name.trim()
-          : ''
-      const email =
-        typeof request.body.email === 'string'
-          ? request.body.email.trim()
-          : ''
-      const feedback =
-        typeof request.body.feedback === 'string'
-          ? request.body.feedback.trim()
-          : ''
-      const campaign =
-        typeof request.body.campaign === 'string'
-          ? request.body.campaign
-          : null
-      if (name.length < 2 || feedback.length < 5) {
-        response.status(400).json({
-          error: 'Enter a name and useful feedback.',
-        })
-        return
-      }
-      if (email && !email.includes('@')) {
-        response.status(400).json({
-          error: 'Enter a valid email address.',
-        })
-        return
-      }
-      const id = `FB-${randomUUID().slice(0, 8).toUpperCase()}`
-      feedbacks.set(id, {
-        id,
-        name,
-        email,
-        feedback,
-        campaign,
-        receivedAt: new Date().toISOString(),
-      })
-      response.status(201).json({ feedbackId: id })
-    })
     response.json({ recorded })
   } catch (error) {
     response.status(400).json({
@@ -873,6 +858,117 @@ app.post('/api/analytics/qr-event', (request, response) => {
           ? error.message
           : 'QR analytics event could not be recorded.',
     })
+  }
+})
+
+app.post('/api/analytics/event', (request, response) => {
+  const allowedEvents = new Set([
+    'organic_landing',
+    'menu_view',
+    'moment_view',
+    'add_to_cart',
+    'order_completed',
+  ])
+  const event = request.body.event
+  const eventId = request.body.eventId
+  if (
+    !allowedEvents.has(event) ||
+    typeof eventId !== 'string' ||
+    eventId.length < 10 ||
+    eventId.length > 100
+  ) {
+    response.status(400).json({ error: 'Analytics event is invalid.' })
+    return
+  }
+  if (analyticsEventIds.has(eventId)) {
+    response.json({ recorded: false })
+    return
+  }
+  const source = [
+    'qr',
+    'organic_search',
+    'direct',
+    'unknown',
+  ].includes(request.body.source)
+    ? request.body.source
+    : 'unknown'
+  const record = {
+    event,
+    eventId,
+    source,
+    page:
+      typeof request.body.page === 'string'
+        ? request.body.page.slice(0, 120)
+        : '/',
+    momentId:
+      typeof request.body.momentId === 'string'
+        ? request.body.momentId.slice(0, 100)
+        : null,
+    itemId: Number.isSafeInteger(request.body.itemId)
+      ? request.body.itemId
+      : null,
+    orderId:
+      typeof request.body.orderId === 'string'
+        ? request.body.orderId.slice(0, 80)
+        : null,
+    valueKobo:
+      Number.isSafeInteger(request.body.valueKobo) &&
+      request.body.valueKobo >= 0
+        ? request.body.valueKobo
+        : null,
+    occurredAt: new Date().toISOString(),
+  }
+  try {
+    const recorded = adminManager.recordAnalyticsEvent(record)
+    if (recorded) {
+      analyticsEventIds.add(eventId)
+      analyticsEvents.push(record)
+    }
+    response.json({ recorded })
+  } catch (error) {
+    console.error(error)
+    response.status(500).json({ error: 'Analytics event could not be recorded.' })
+  }
+})
+
+app.post('/api/feedback', (request, response) => {
+  const name =
+    typeof request.body.name === 'string' ? request.body.name.trim() : ''
+  const email =
+    typeof request.body.email === 'string' ? request.body.email.trim() : ''
+  const feedback =
+    typeof request.body.feedback === 'string'
+      ? request.body.feedback.trim()
+      : ''
+  const campaign =
+    typeof request.body.campaign === 'string'
+      ? request.body.campaign.slice(0, 100)
+      : null
+  if (name.length < 2 || name.length > 100 || feedback.length < 5 || feedback.length > 4000) {
+    response.status(400).json({ error: 'Enter a name and useful feedback.' })
+    return
+  }
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    response.status(400).json({ error: 'Enter a valid email address.' })
+    return
+  }
+  const id = `FB-${randomUUID().slice(0, 8).toUpperCase()}`
+  const entry = {
+    id,
+    name,
+    email,
+    feedback,
+    campaign,
+    status: 'new',
+    receivedAt: new Date().toISOString(),
+  }
+  try {
+    adminManager.addFeedback(entry)
+    feedbacks.set(id, entry)
+    response.status(201).json({ feedbackId: id })
+  } catch (error) {
+    console.error(error)
+    response.status(500).json({ error: 'Feedback could not be saved.' })
   }
 })
 
@@ -1059,9 +1155,9 @@ function buildQuote(body) {
       throw new ValidationError('The discount code is invalid.')
     }
     const code = body.discountCode.trim().toUpperCase()
-    const discount = config.discountCodes.find(
-      (candidate) => candidate.code === code,
-    )
+    const discount =
+      adminManager.promotionForCode(code) ??
+      config.discountCodes.find((candidate) => candidate.code === code)
     if (!discount) {
       throw new ValidationError('The discount code is not valid.')
     }
@@ -1226,6 +1322,7 @@ async function createOrderRecord(body, options = {}) {
     `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
   const order = {
     orderId,
+    createdAt: new Date().toISOString(),
     paymentStatus: 'pending',
     quote,
     customer: {
@@ -1317,21 +1414,6 @@ async function createOrderRecord(body, options = {}) {
 
   orders.set(orderId, order)
   paymentReferences.set(order.payment.reference, order)
-  if (campaignRecord) {
-    qrManager.recordOrder({
-      code: campaignRecord.code,
-      orderId,
-      amountKobo: quote.totalKobo,
-    })
-  }
-  analyticsEvents.push({
-    event: 'order_completed',
-    source: attributionSource,
-    page: '/checkout',
-    orderId,
-    valueKobo: quote.totalKobo,
-    occurredAt: new Date().toISOString(),
-  })
 
   return order
 }
@@ -1411,67 +1493,708 @@ async function reconcileOrder(orderId) {
   })
 }
 
-function requireAdmin(request, response, next) {
-  const adminToken = process.env.HAVEN_ADMIN_TOKEN
-  if (!adminToken) {
-    response.status(503).json({
-      error: 'Administrative payment access is not configured.',
-    })
-    return
+function requirePermission(permission) {
+  return (request, response, next) => {
+    if (!process.env.HAVEN_ADMIN_TOKEN) {
+      response.status(503).json({
+        error: 'Administrative access is not configured.',
+      })
+      return
+    }
+    const access = adminManager.authorize(
+      request.get('x-haven-admin-token'),
+      permission,
+    )
+    if (!access.authorized) {
+      response
+        .status(access.permissions.length > 0 ? 403 : 401)
+        .json({ error: 'Administrative access denied for this operation.' })
+      return
+    }
+    request.adminAccess = access
+    next()
   }
-  if (request.get('x-haven-admin-token') !== adminToken) {
-    response.status(401).json({ error: 'Administrative access denied.' })
-    return
-  }
-  next()
 }
 
-app.get('/api/analytics/report', requireAdmin, (_request, response) => {
-  const report = {
-    totalEvents: analyticsEvents.length,
-    organicLanding: analyticsEvents.filter(
-      (event) => event.event === 'organic_landing',
-    ).length,
-    menuViews: analyticsEvents.filter(
-      (event) => event.event === 'menu_view',
-    ).length,
-    addToCartEvents: analyticsEvents.filter(
-      (event) => event.event === 'add_to_cart',
-    ).length,
-    completedOrders: analyticsEvents.filter(
-      (event) => event.event === 'order_completed',
-    ).length,
-    attributedSalesKobo: analyticsEvents
-      .filter((event) => event.event === 'order_completed')
-      .reduce((sum, event) => sum + (event.valueKobo ?? 0), 0),
-    sourceBreakdown: {
-      qr: analyticsEvents.filter(
+function requireAnyPermission(...permissions) {
+  return (request, response, next) => {
+    if (!process.env.HAVEN_ADMIN_TOKEN) {
+      response.status(503).json({
+        error: 'Administrative access is not configured.',
+      })
+      return
+    }
+    const access = adminManager.authorize(
+      request.get('x-haven-admin-token'),
+    )
+    if (
+      !access.authorized ||
+      (!access.isOwner &&
+        !permissions.some((permission) =>
+          access.permissions.includes(permission),
+        ))
+    ) {
+      response
+        .status(access.permissions.length > 0 ? 403 : 401)
+        .json({ error: 'Administrative access denied for this operation.' })
+      return
+    }
+    request.adminAccess = access
+    next()
+  }
+}
+
+function requireAdmin(request, response, next) {
+  return requirePermission('admin')(request, response, next)
+}
+
+function applyPublishedSite(content) {
+  catalog.splice(0, catalog.length, ...content.menuItems)
+  moments.splice(
+    0,
+    moments.length,
+    ...content.moments.map((moment) => ({ ...moment, slug: moment.id })),
+  )
+  seoManager.update(content.site)
+}
+
+function completedOrder(order) {
+  return ['delivered', 'collected', 'served'].includes(order.status)
+}
+
+function orderLineItems(order) {
+  return (order.quote.items ?? []).map((line) => {
+    const menuItem = catalog.find((item) => item.id === line.itemId)
+    return {
+      itemId: line.itemId,
+      name: line.name,
+      quantity: line.quantity,
+      extras: (line.extras ?? []).map(
+        (extraId) =>
+          menuItem?.extras.find((extra) => extra.id === extraId)?.name ??
+          extraId,
+      ),
+      modifiers: Object.entries(line.modifiers ?? {}).map(
+        ([modifierId, option]) => {
+          const modifier = menuItem?.modifiers.find(
+            (candidate) => candidate.id === modifierId,
+          )
+          return `${modifier?.name ?? modifierId}: ${option}`
+        },
+      ),
+      preparationMinutes: menuItem?.preparationMinutes ?? null,
+      lineTotalKobo: line.lineTotalKobo,
+    }
+  })
+}
+
+function adminOrder(order) {
+  return {
+    orderId: order.orderId,
+    createdAt: order.createdAt ?? order.statusHistory?.[0]?.occurredAt ?? '',
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    paymentMethod: order.payment.method,
+    paymentProvider: order.payment.provider,
+    fulfillment: order.fulfillment,
+    customer: order.customer,
+    items: orderLineItems(order),
+    notes: order.customer.notes,
+    quote: order.quote,
+    refunds: Object.values(order.payment.refunds ?? {}),
+    attribution: order.attribution,
+    statusHistory: order.statusHistory,
+  }
+}
+
+function kitchenOrder(order) {
+  return {
+    orderNumber: order.orderId,
+    orderedAt: order.createdAt ?? order.statusHistory?.[0]?.occurredAt ?? '',
+    items: orderLineItems(order),
+    specialInstructions: order.customer.notes,
+    preparationEstimateMinutes: Math.max(
+      0,
+      ...orderLineItems(order).map((item) => item.preparationMinutes ?? 0),
+    ),
+    currentStatus: order.status,
+    fulfillmentType: order.fulfillment.type,
+  }
+}
+
+function refundAmount(order) {
+  return Object.values(order.payment.refunds ?? {})
+    .filter((refund) => refund.status === 'refunded')
+    .reduce((sum, refund) => sum + refund.amountKobo, 0)
+}
+
+function operationalReport() {
+  const allOrders = [...orders.values()]
+  const fulfilledOrders = allOrders.filter(completedOrder)
+  const discountsKobo = fulfilledOrders.reduce(
+    (sum, order) =>
+      sum + order.quote.discountKobo + order.quote.rewardDiscountKobo,
+    0,
+  )
+  const grossSalesKobo = fulfilledOrders.reduce(
+    (sum, order) => sum + order.quote.subtotalKobo,
+    0,
+  )
+  const refundsKobo = allOrders.reduce(
+    (sum, order) => sum + refundAmount(order),
+    0,
+  )
+  const feesKobo = fulfilledOrders.reduce(
+    (sum, order) =>
+      sum + order.quote.deliveryFeeKobo + order.quote.serviceFeeKobo,
+    0,
+  )
+  const popularItems = new Map()
+  for (const order of fulfilledOrders) {
+    for (const line of order.quote.items) {
+      const current = popularItems.get(line.itemId) ?? {
+        itemId: line.itemId,
+        name: line.name,
+        quantity: 0,
+        salesKobo: 0,
+      }
+      current.quantity += line.quantity
+      current.salesKobo += line.lineTotalKobo
+      popularItems.set(line.itemId, current)
+    }
+  }
+  const customerOrders = new Map()
+  for (const order of fulfilledOrders) {
+    const key = (order.customer.email || order.customer.phone)
+      .trim()
+      .toLowerCase()
+    if (key) customerOrders.set(key, (customerOrders.get(key) ?? 0) + 1)
+  }
+  const repeatedCustomers = [...customerOrders.values()].filter(
+    (count) => count > 1,
+  ).length
+  const payments = {}
+  for (const order of allOrders) {
+    const method = order.payment.method
+    payments[method] ??= { orderCount: 0, paidKobo: 0, pendingKobo: 0 }
+    payments[method].orderCount += 1
+    if (order.paymentStatus === 'paid') {
+      payments[method].paidKobo += order.quote.totalKobo
+    } else if (['pending', 'refund_pending'].includes(order.paymentStatus)) {
+      payments[method].pendingKobo += order.quote.totalKobo
+    }
+  }
+  const momentViews = new Map()
+  for (const event of analyticsEvents) {
+    if (event.event === 'moment_view' && event.momentId) {
+      momentViews.set(
+        event.momentId,
+        (momentViews.get(event.momentId) ?? 0) + 1,
+      )
+    }
+  }
+  const feedback = [...feedbacks.values()]
+  return {
+    orders: allOrders.length,
+    fulfilledOrders: fulfilledOrders.length,
+    averageOrderValueKobo: fulfilledOrders.length
+      ? Math.round(grossSalesKobo / fulfilledOrders.length)
+      : 0,
+    grossSalesKobo,
+    discountsKobo,
+    feesKobo,
+    refundsKobo,
+    netSalesKobo: grossSalesKobo - discountsKobo - refundsKobo,
+    netCollectedKobo:
+      allOrders
+        .filter((order) => order.paymentStatus === 'paid')
+        .reduce((sum, order) => sum + order.quote.totalKobo, 0) -
+      refundsKobo,
+    popularItems: [...popularItems.values()]
+      .sort((left, right) => right.quantity - left.quantity)
+      .slice(0, 10),
+    repeatCustomers: repeatedCustomers,
+    payments,
+    cancellations: allOrders.filter((order) => order.status === 'cancelled')
+      .length,
+    rejectedOrders: allOrders.filter((order) => order.status === 'rejected')
+      .length,
+    feedback: {
+      received: feedback.length,
+      new: feedback.filter((entry) => entry.status === 'new').length,
+      reviewed: feedback.filter((entry) => entry.status === 'reviewed').length,
+      resolved: feedback.filter((entry) => entry.status === 'resolved').length,
+    },
+    havenMoments: adminManager
+      .getSite()
+      .moments.map((moment) => ({
+        id: moment.id,
+        title: moment.title,
+        views: momentViews.get(moment.id) ?? 0,
+      })),
+    qrCampaigns: qrManager.report(),
+    organicSearch: {
+      landingVisits: analyticsEvents.filter(
         (event) =>
-          event.event === 'order_completed' && event.source === 'qr',
-      ).length,
-      organicSearch: analyticsEvents.filter(
-        (event) =>
-          event.event === 'order_completed' &&
+          event.event === 'organic_landing' &&
           event.source === 'organic_search',
       ).length,
-      direct: analyticsEvents.filter(
+      menuViews: analyticsEvents.filter(
         (event) =>
-          event.event === 'order_completed' && event.source === 'direct',
+          event.event === 'menu_view' &&
+          event.source === 'organic_search',
       ).length,
-      unknown: analyticsEvents.filter(
-        (event) =>
-          event.event === 'order_completed' && event.source === 'unknown',
+      completedOrders: fulfilledOrders.filter(
+        (order) => order.attribution?.source === 'organic_search',
+      ).length,
+    },
+    events: {
+      total: analyticsEvents.length,
+      organicLanding: analyticsEvents.filter(
+        (event) => event.event === 'organic_landing',
+      ).length,
+      menuViews: analyticsEvents.filter((event) => event.event === 'menu_view')
+        .length,
+      momentViews: analyticsEvents.filter(
+        (event) => event.event === 'moment_view',
+      ).length,
+      addToCart: analyticsEvents.filter(
+        (event) => event.event === 'add_to_cart',
       ).length,
     },
   }
-  response.json({ report })
+}
+
+app.get('/api/admin/session', (request, response) => {
+  if (!process.env.HAVEN_ADMIN_TOKEN) {
+    response.status(503).json({ error: 'Administrative access is not configured.' })
+    return
+  }
+  const access = adminManager.authorize(request.get('x-haven-admin-token'))
+  if (!access.authorized) {
+    response.status(401).json({ error: 'Administrative access denied.' })
+    return
+  }
+  response.json({
+    isOwner: access.isOwner,
+    permissions: access.permissions,
+    staffId: access.staffId,
+  })
 })
 
-app.get('/api/qr/admin/codes', requireAdmin, (_request, response) => {
+app.get('/api/site', (_request, response) => {
+  const content = adminManager.getSite()
+  const now = Date.now()
+  response.json({
+    ...content,
+    site: {
+      ...content.site,
+      policies: content.site.policies.published
+        ? content.site.policies
+        : { published: false },
+    },
+    promotions: content.site.settings.optionalServices.promotions
+      ? content.promotions.filter(
+          (promotion) =>
+            promotion.active &&
+            (!promotion.startAt || Date.parse(promotion.startAt) <= now) &&
+            (!promotion.endAt || Date.parse(promotion.endAt) > now),
+        )
+      : [],
+  })
+})
+
+app.get(
+  '/api/admin/site',
+  requireAnyPermission('menu', 'moments', 'seo', 'settings'),
+  (_request, response) => {
+    response.json(adminManager.getSite())
+  },
+)
+
+app.put('/api/admin/site', requireAdmin, (request, response) => {
+  try {
+    const content = adminManager.updateSite(request.body)
+    applyPublishedSite(content)
+    response.json(content)
+  } catch (error) {
+    response.status(400).json({
+      error: error instanceof Error ? error.message : 'Site content is invalid.',
+    })
+  }
+})
+
+const siteSectionPermissions = {
+  brand: 'seo',
+  menu: 'menu',
+  moments: 'moments',
+  settings: 'settings',
+  seo: 'seo',
+  policies: 'settings',
+}
+
+app.patch(
+  '/api/admin/site/:section',
+  (request, response, next) => {
+    const permission = siteSectionPermissions[request.params.section]
+    if (!permission) {
+      response.status(404).json({ error: 'Site section was not found.' })
+      return
+    }
+    return requirePermission(permission)(request, response, next)
+  },
+  (request, response) => {
+    try {
+      const current = adminManager.getSite()
+      const site = structuredClone(current.site)
+      let menuItems = current.menuItems
+      let moments = current.moments
+      switch (request.params.section) {
+        case 'brand':
+          site.brand = request.body.brand
+          break
+        case 'menu':
+          menuItems = request.body.menuItems
+          break
+        case 'moments':
+          moments = request.body.moments
+          break
+        case 'settings':
+          site.settings = request.body.settings
+          break
+        case 'seo':
+          site.seo = request.body.seo
+          break
+        case 'policies':
+          site.policies = request.body.policies
+          break
+        default:
+          response.status(404).json({ error: 'Site section was not found.' })
+          return
+      }
+      const content = adminManager.updateSite({ site, menuItems, moments })
+      applyPublishedSite(content)
+      response.json(content)
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Site content is invalid.',
+      })
+    }
+  },
+)
+
+app.get('/api/admin/orders', requirePermission('orders'), (request, response) => {
+  const status = typeof request.query.status === 'string'
+    ? request.query.status
+    : ''
+  const limit = Number(request.query.limit ?? 100)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    response.status(400).json({ error: 'Order limit is invalid.' })
+    return
+  }
+  const result = [...orders.values()]
+    .filter((order) => !status || order.status === status)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .slice(0, limit)
+    .map(adminOrder)
+  response.json({ orders: result })
+})
+
+app.get('/api/kitchen/orders', requirePermission('kitchen'), (_request, response) => {
+  const activeStatuses = new Set([
+    'order_placed',
+    'payment_confirmed',
+    'accepted',
+    'preparing',
+    'ready',
+    'ready_for_pickup',
+  ])
+  const kitchenOrders = [...orders.values()]
+    .filter((order) => activeStatuses.has(order.status))
+    .sort((left, right) =>
+      (left.createdAt ?? '').localeCompare(right.createdAt ?? ''),
+    )
+    .map(kitchenOrder)
+  response.json({ orders: kitchenOrders })
+})
+
+app.patch(
+  '/api/kitchen/orders/:orderId/status',
+  requirePermission('kitchen'),
+  (request, response) => {
+    try {
+      const order = orders.get(request.params.orderId)
+      if (!order) throw new ValidationError('Order was not found.')
+      const allowedStatuses = ['accepted', 'preparing', 'ready', 'ready_for_pickup']
+      if (!allowedStatuses.includes(request.body.status)) {
+        throw new ValidationError('This kitchen status is not allowed.')
+      }
+      if (
+        (request.body.status === 'ready_for_pickup' &&
+          order.fulfillment.type !== 'pickup') ||
+        (request.body.status === 'ready' &&
+          order.fulfillment.type === 'pickup')
+      ) {
+        throw new ValidationError('This ready status does not match fulfillment.')
+      }
+      const actor = request.adminAccess.staffId ?? 'admin'
+      setOrderStatus(
+        order,
+        request.body.status,
+        'Kitchen preparation update',
+        actor,
+      )
+      response.json(kitchenOrder(order))
+    } catch (error) {
+      const status = error instanceof ValidationError ? 400 : 409
+      response.status(status).json({
+        error: error instanceof Error ? error.message : 'Order status could not be updated.',
+      })
+    }
+  },
+)
+
+app.get('/api/admin/customers', requirePermission('customers'), (_request, response) => {
+  const customers = new Map()
+  for (const order of orders.values()) {
+    const key = (order.customer.email || order.customer.phone).trim().toLowerCase()
+    if (!key) continue
+    const current = customers.get(key) ?? {
+      name: order.customer.name,
+      email: order.customer.email,
+      phone: order.customer.phone,
+      orderCount: 0,
+      completedOrders: 0,
+      grossSpendKobo: 0,
+      lastOrderAt: '',
+    }
+    current.orderCount += 1
+    if (completedOrder(order)) {
+      current.completedOrders += 1
+      current.grossSpendKobo += order.quote.totalKobo
+    }
+    current.lastOrderAt = [current.lastOrderAt, order.createdAt ?? '']
+      .filter(Boolean)
+      .sort()
+      .at(-1) ?? ''
+    customers.set(key, current)
+  }
+  response.json({
+    customers: [...customers.values()].sort(
+      (left, right) => right.orderCount - left.orderCount,
+    ),
+  })
+})
+
+app.get('/api/admin/feedback', requirePermission('feedback'), (_request, response) => {
+  response.json({ feedback: adminManager.listFeedback() })
+})
+
+app.patch(
+  '/api/admin/feedback/:id',
+  requirePermission('feedback'),
+  (request, response) => {
+    try {
+      response.json({
+        feedback: adminManager.updateFeedback(request.params.id, request.body),
+      })
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Feedback status is invalid.',
+      })
+    }
+  },
+)
+
+app.get('/api/admin/inventory', requirePermission('inventory'), (_request, response) => {
+  response.json(adminManager.listInventory())
+})
+
+app.post(
+  '/api/admin/inventory',
+  requirePermission('inventory'),
+  (request, response) => {
+    try {
+      const ingredient = adminManager.saveIngredient(request.body)
+      applyPublishedSite(adminManager.getSite())
+      response.status(201).json({ ingredient })
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Ingredient is invalid.',
+      })
+    }
+  },
+)
+
+app.patch(
+  '/api/admin/inventory/:id',
+  requirePermission('inventory'),
+  (request, response) => {
+    try {
+      const ingredient = adminManager.saveIngredient({
+        ...request.body,
+        id: request.params.id,
+      })
+      applyPublishedSite(adminManager.getSite())
+      response.json({ ingredient })
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Ingredient is invalid.',
+      })
+    }
+  },
+)
+
+app.post(
+  '/api/admin/inventory/:id/adjustments',
+  requirePermission('inventory'),
+  (request, response) => {
+    try {
+      const ingredient = adminManager.adjustInventory(
+        request.params.id,
+        request.body,
+        request.adminAccess.staffId ?? 'admin',
+      )
+      applyPublishedSite(adminManager.getSite())
+      response.status(201).json({ ingredient })
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Stock adjustment failed.',
+      })
+    }
+  },
+)
+
+app.get('/api/admin/promotions', requirePermission('promotions'), (_request, response) => {
+  response.json({ promotions: adminManager.listPromotions() })
+})
+
+app.post(
+  '/api/admin/promotions',
+  requirePermission('promotions'),
+  (request, response) => {
+    try {
+      response.status(201).json({
+        promotion: adminManager.savePromotion(request.body),
+      })
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Promotion is invalid.',
+      })
+    }
+  },
+)
+
+app.patch(
+  '/api/admin/promotions/:id',
+  requirePermission('promotions'),
+  (request, response) => {
+    try {
+      response.json({
+        promotion: adminManager.savePromotion({
+          ...request.body,
+          id: request.params.id,
+        }),
+      })
+    } catch (error) {
+      response.status(400).json({
+        error: error instanceof Error ? error.message : 'Promotion is invalid.',
+      })
+    }
+  },
+)
+
+app.get('/api/admin/staff', requireAdmin, (_request, response) => {
+  response.json({
+    staff: adminManager.listStaff(),
+    availablePermissions: adminManager.staffPermissions,
+  })
+})
+
+app.post('/api/admin/staff', requireAdmin, (request, response) => {
+  try {
+    response.status(201).json(adminManager.createStaff(request.body))
+  } catch (error) {
+    response.status(400).json({
+      error: error instanceof Error ? error.message : 'Staff account is invalid.',
+    })
+  }
+})
+
+app.patch('/api/admin/staff/:id/revoke', requireAdmin, (request, response) => {
+  try {
+    response.json({ staff: adminManager.revokeStaff(request.params.id) })
+  } catch (error) {
+    response.status(404).json({
+      error: error instanceof Error ? error.message : 'Staff account was not found.',
+    })
+  }
+})
+
+app.get('/api/admin/payments', requirePermission('payments'), (_request, response) => {
+  response.json({
+    configuredProvider: providerName,
+    providerAvailable: providerMethodsAvailable(),
+    payments: [...orders.values()]
+      .sort((left, right) =>
+        (right.createdAt ?? '').localeCompare(left.createdAt ?? ''),
+      )
+      .map((order) => ({
+        orderId: order.orderId,
+        createdAt: order.createdAt ?? '',
+        paymentMethod: order.payment.method,
+        paymentProvider: order.payment.provider,
+        paymentStatus: order.paymentStatus,
+        refundStatus: order.payment.refundStatus ?? null,
+        amountKobo: order.quote.totalKobo,
+        refunds: Object.values(order.payment.refunds ?? {}),
+      })),
+  })
+})
+
+app.get('/api/admin/analytics', requirePermission('analytics'), (_request, response) => {
+  response.json({ report: operationalReport() })
+})
+
+app.get(
+  '/api/admin/overview',
+  requirePermission('overview'),
+  (_request, response) => {
+    const report = operationalReport()
+    response.json({
+      report: {
+        orders: report.orders,
+        fulfilledOrders: report.fulfilledOrders,
+        averageOrderValueKobo: report.averageOrderValueKobo,
+        grossSalesKobo: report.grossSalesKobo,
+        netSalesKobo: report.netSalesKobo,
+        cancellations: report.cancellations,
+        lowStockItems: adminManager
+          .listInventory()
+          .items.filter((item) => item.lowStock).length,
+        newFeedback: report.feedback.new,
+      },
+    })
+  },
+)
+
+app.get('/api/admin/reservations', requirePermission('reservations'), (_request, response) => {
+  if (!reservationsEnabled) {
+    response.status(404).json({ error: 'Reservations are not enabled for this restaurant.' })
+    return
+  }
+  response.status(503).json({ error: 'Reservation management is not configured.' })
+})
+
+app.get('/api/analytics/report', requirePermission('analytics'), (_request, response) => {
+  response.json({ report: operationalReport() })
+})
+
+app.get('/api/qr/admin/codes', requirePermission('qr'), (_request, response) => {
   response.json({ codes: qrManager.list() })
 })
 
-app.post('/api/qr/admin/codes', requireAdmin, (request, response) => {
+app.post('/api/qr/admin/codes', requirePermission('qr'), (request, response) => {
   try {
     const record = qrManager.create(request.body)
     response.status(201).json({ code: record })
@@ -1485,7 +2208,7 @@ app.post('/api/qr/admin/codes', requireAdmin, (request, response) => {
   }
 })
 
-app.patch('/api/qr/admin/codes/:id', requireAdmin, (request, response) => {
+app.patch('/api/qr/admin/codes/:id', requirePermission('qr'), (request, response) => {
   try {
     const record = qrManager.update(request.params.id, request.body)
     response.json({ code: record })
@@ -1499,7 +2222,7 @@ app.patch('/api/qr/admin/codes/:id', requireAdmin, (request, response) => {
   }
 })
 
-app.get('/api/qr/admin/codes/:id/svg', requireAdmin, async (request, response) => {
+app.get('/api/qr/admin/codes/:id/svg', requirePermission('qr'), async (request, response) => {
   try {
     const svg = await qrManager.svg(request.params.id)
     response
@@ -1519,7 +2242,7 @@ app.get('/api/qr/admin/codes/:id/svg', requireAdmin, async (request, response) =
   }
 })
 
-app.get('/api/qr/admin/codes/:id/png', requireAdmin, async (request, response) => {
+app.get('/api/qr/admin/codes/:id/png', requirePermission('qr'), async (request, response) => {
   try {
     const png = await qrManager.png(request.params.id)
     response
@@ -1539,7 +2262,7 @@ app.get('/api/qr/admin/codes/:id/png', requireAdmin, async (request, response) =
   }
 })
 
-app.get('/api/qr/admin/report', requireAdmin, (_request, response) => {
+app.get('/api/qr/admin/report', requirePermission('qr'), (_request, response) => {
   response.json({ report: qrManager.report() })
 })
 
@@ -1626,7 +2349,7 @@ app.get('/api/orders/:orderId', (request, response) => {
 
 app.post(
     '/api/orders/:orderId/status',
-    requireAdmin,
+    requirePermission('orders'),
     (request, response) => {
       try {
         const order = orders.get(request.params.orderId)
@@ -1654,7 +2377,7 @@ app.post(
           typeof request.body.reason === 'string'
             ? request.body.reason
             : '',
-          'admin',
+          request.adminAccess.staffId ?? 'admin',
         )
         response.json(publicOrderStatus(order))
       } catch (error) {
@@ -1714,7 +2437,7 @@ app.get('/api/payments/callback/:provider', async (request, response) => {
 
 app.post(
   '/api/payments/reconcile/:orderId',
-  requireAdmin,
+  requirePermission('payments'),
   async (request, response) => {
     try {
       const order = await reconcileOrder(request.params.orderId)
@@ -1736,7 +2459,7 @@ app.post(
   },
 )
 
-app.post('/api/payments/refund', requireAdmin, async (request, response) => {
+app.post('/api/payments/refund', requirePermission('payments'), async (request, response) => {
   try {
     const order = orders.get(request.body.orderId)
     if (!order) {
