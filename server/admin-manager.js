@@ -428,6 +428,11 @@ export function createAdminManager({
         lowStock: item.stockQuantity <= item.lowStockThreshold,
       })),
       ledger: clone(state.inventoryLedger),
+      menuItems: clone(state.menuItems).map((item) => ({
+        id: item.id,
+        name: item.name,
+        available: item.available,
+      })),
     }
   }
 

@@ -1676,13 +1676,19 @@ function operationalReport() {
   const payments = {}
   for (const order of allOrders) {
     const method = order.payment.method
-    payments[method] ??= { orderCount: 0, paidKobo: 0, pendingKobo: 0 }
+    payments[method] ??= {
+      orderCount: 0,
+      paidKobo: 0,
+      pendingKobo: 0,
+      refundedKobo: 0,
+    }
     payments[method].orderCount += 1
     if (order.paymentStatus === 'paid') {
       payments[method].paidKobo += order.quote.totalKobo
     } else if (['pending', 'refund_pending'].includes(order.paymentStatus)) {
       payments[method].pendingKobo += order.quote.totalKobo
     }
+    payments[method].refundedKobo += refundAmount(order)
   }
   const momentViews = new Map()
   for (const event of analyticsEvents) {
@@ -1694,6 +1700,14 @@ function operationalReport() {
     }
   }
   const feedback = [...feedbacks.values()]
+  const organicLandingVisits = analyticsEvents.filter(
+    (event) =>
+      event.event === 'organic_landing' &&
+      event.source === 'organic_search',
+  ).length
+  const organicCompletedOrders = fulfilledOrders.filter(
+    (order) => order.attribution?.source === 'organic_search',
+  ).length
   return {
     orders: allOrders.length,
     fulfilledOrders: fulfilledOrders.length,
@@ -1734,19 +1748,16 @@ function operationalReport() {
       })),
     qrCampaigns: qrManager.report(),
     organicSearch: {
-      landingVisits: analyticsEvents.filter(
-        (event) =>
-          event.event === 'organic_landing' &&
-          event.source === 'organic_search',
-      ).length,
+      landingVisits: organicLandingVisits,
       menuViews: analyticsEvents.filter(
         (event) =>
           event.event === 'menu_view' &&
           event.source === 'organic_search',
       ).length,
-      completedOrders: fulfilledOrders.filter(
-        (order) => order.attribution?.source === 'organic_search',
-      ).length,
+      completedOrders: organicCompletedOrders,
+      conversionRatePercent: organicLandingVisits
+        ? Math.round((organicCompletedOrders / organicLandingVisits) * 100)
+        : 0,
     },
     events: {
       total: analyticsEvents.length,

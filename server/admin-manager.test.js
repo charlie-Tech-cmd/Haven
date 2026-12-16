@@ -111,8 +111,9 @@ test('inventory adjustments are audited and affect menu availability', (t) => {
       ),
     /below zero/i,
   )
-  const { items, ledger } = manager.listInventory()
+  const { items, ledger, menuItems } = manager.listInventory()
   assert.equal(items[0].lowStock, true)
+  assert.equal(menuItems[0].name, 'Rice')
   assert.deepEqual(
     ledger.map((entry) => entry.delta),
     [2, -1.5],

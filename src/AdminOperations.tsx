@@ -104,7 +104,12 @@ type AnalyticsReport = {
   repeatCustomers: number
   payments: Record<
     string,
-    { orderCount: number; paidKobo: number; pendingKobo: number }
+    {
+      orderCount: number
+      paidKobo: number
+      pendingKobo: number
+      refundedKobo: number
+    }
   >
   cancellations: number
   rejectedOrders: number
@@ -126,6 +131,7 @@ type AnalyticsReport = {
     landingVisits: number
     menuViews: number
     completedOrders: number
+    conversionRatePercent: number
   }
   events: {
     total: number
@@ -654,6 +660,7 @@ function FeedbackModule({ token }: { token: string }) {
 function InventoryModule({ token }: { token: string }) {
   const { data, error, loading, reload } = useAdminData<{
     items: InventoryItem[]
+    menuItems: Array<{ id: number; name: string; available: boolean }>
     ledger: Array<{
       id: string
       ingredientId: string
@@ -664,6 +671,7 @@ function InventoryModule({ token }: { token: string }) {
     }>
   }>(token, '/api/admin/inventory')
   const [form, setForm] = useState({
+    editId: '',
     name: '',
     unit: 'kg',
     supplier: '',
@@ -684,8 +692,13 @@ function InventoryModule({ token }: { token: string }) {
       ? [{ itemId: Number(form.itemId), quantityPerServing: Number(form.quantityPerServing) }]
       : []
     try {
-      await adminRequest(token, '/api/admin/inventory', {
-        method: 'POST',
+      await adminRequest(
+        token,
+        form.editId
+          ? `/api/admin/inventory/${encodeURIComponent(form.editId)}`
+          : '/api/admin/inventory',
+        {
+          method: form.editId ? 'PATCH' : 'POST',
         body: JSON.stringify({
           name: form.name,
           unit: form.unit,
@@ -694,9 +707,12 @@ function InventoryModule({ token }: { token: string }) {
           lowStockThreshold: Number(form.lowStockThreshold),
           recipe,
         }),
-      })
-      setForm({ name: '', unit: 'kg', supplier: '', stockQuantity: 0, lowStockThreshold: 0, itemId: '', quantityPerServing: '' })
-      setNotice('Ingredient saved; linked menu availability has been refreshed.')
+        },
+      )
+      setForm({ editId: '', name: '', unit: 'kg', supplier: '', stockQuantity: 0, lowStockThreshold: 0, itemId: '', quantityPerServing: '' })
+      setNotice(form.editId
+        ? 'Ingredient updated; linked menu availability has been refreshed.'
+        : 'Ingredient saved; linked menu availability has been refreshed.')
       await reload()
     } catch (requestError: unknown) {
       setActionError(
@@ -728,6 +744,24 @@ function InventoryModule({ token }: { token: string }) {
     }
   }
 
+  function editIngredient(item: InventoryItem) {
+    const linkedRecipe = item.recipe[0]
+    setForm({
+      editId: item.id,
+      name: item.name,
+      unit: item.unit,
+      supplier: item.supplier,
+      stockQuantity: item.stockQuantity,
+      lowStockThreshold: item.lowStockThreshold,
+      itemId: linkedRecipe ? String(linkedRecipe.itemId) : '',
+      quantityPerServing: linkedRecipe
+        ? String(linkedRecipe.quantityPerServing)
+        : '',
+    })
+    setNotice('')
+    setActionError('')
+  }
+
   return (
     <section className="admin-module">
       <div className="admin-module-heading"><h2>Inventory</h2><p>Stock adjustments are recorded in an audit ledger. Linked ingredients can make menu items unavailable when a serving cannot be prepared.</p></div>
@@ -736,11 +770,42 @@ function InventoryModule({ token }: { token: string }) {
         <label>Ingredient<input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
         <label>Unit<input required value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })} placeholder="kg, litre, pieces" /></label>
         <label>Supplier<input value={form.supplier} onChange={(event) => setForm({ ...form, supplier: event.target.value })} /></label>
-        <label>Opening stock<input type="number" min="0" step="0.001" required value={form.stockQuantity} onChange={(event) => setForm({ ...form, stockQuantity: Number(event.target.value) })} /></label>
+        <label>Opening stock<input type="number" min="0" step="0.001" required disabled={Boolean(form.editId)} value={form.stockQuantity} onChange={(event) => setForm({ ...form, stockQuantity: Number(event.target.value) })} /></label>
         <label>Low-stock alert at<input type="number" min="0" step="0.001" required value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: Number(event.target.value) })} /></label>
-        <label>Link to menu item<select value={form.itemId} onChange={(event) => setForm({ ...form, itemId: event.target.value })}><option value="">No availability link</option>{(data?.items ?? []).length >= 0 && null}</select></label>
+        <label>
+          Link to menu item
+          <select value={form.itemId} onChange={(event) => setForm({ ...form, itemId: event.target.value })}>
+            <option value="">No availability link</option>
+            {(data?.menuItems ?? []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}{item.available ? '' : ' (currently unavailable)'}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>Usage per serving<input type="number" min="0.001" step="0.001" value={form.quantityPerServing} disabled={!form.itemId} onChange={(event) => setForm({ ...form, quantityPerServing: event.target.value })} /></label>
-        <button className="primary-button" type="submit">Add ingredient</button>
+        <button className="primary-button" type="submit">
+          {form.editId ? 'Update ingredient' : 'Add ingredient'}
+        </button>
+        {form.editId && (
+          <button
+            type="button"
+            onClick={() =>
+              setForm({
+                editId: '',
+                name: '',
+                unit: 'kg',
+                supplier: '',
+                stockQuantity: 0,
+                lowStockThreshold: 0,
+                itemId: '',
+                quantityPerServing: '',
+              })
+            }
+          >
+            Cancel edit
+          </button>
+        )}
       </form>
       {loading && <p>Loading stock…</p>}
       <div className="admin-record-list">
@@ -748,6 +813,7 @@ function InventoryModule({ token }: { token: string }) {
           <article key={item.id} className={item.lowStock ? 'inventory-low' : ''}>
             <div><strong>{item.name} · {item.stockQuantity} {item.unit}</strong><span>{item.supplier || 'Supplier not set'} · alert at {item.lowStockThreshold} {item.unit}</span><small>{item.lowStock ? 'Low stock' : 'Stock level healthy'}{item.recipe.length ? ` · linked to ${item.recipe.length} menu item(s)` : ''}</small></div>
             <div className="inventory-adjust-row">
+              <button type="button" onClick={() => editIngredient(item)}>Edit details</button>
               <input aria-label={`Stock change for ${item.name}`} type="number" step="0.001" value={adjustments[item.id]?.delta ?? ''} onChange={(event) => setAdjustments((current) => ({ ...current, [item.id]: { delta: event.target.value, reason: current[item.id]?.reason ?? '' } }))} placeholder="+/- quantity" />
               <input aria-label={`Adjustment reason for ${item.name}`} value={adjustments[item.id]?.reason ?? ''} onChange={(event) => setAdjustments((current) => ({ ...current, [item.id]: { delta: current[item.id]?.delta ?? '', reason: event.target.value } }))} placeholder="Reason" />
               <button type="button" onClick={() => void adjust(item)}>Adjust stock</button>
@@ -797,10 +863,10 @@ function AnalyticsModule({ token }: { token: string }) {
           </div>
           <div className="admin-data-grid">
             <article><h3>Popular items</h3>{report.popularItems.map((item) => <p key={item.itemId}>{item.name} · {item.quantity} sold · {formatNaira(item.salesKobo)}</p>)}</article>
-            <article><h3>Payment breakdown</h3>{Object.entries(report.payments).map(([method, value]) => <p key={method}>{method} · {value.orderCount} orders · paid {formatNaira(value.paidKobo)} · pending {formatNaira(value.pendingKobo)}</p>)}</article>
+            <article><h3>Payment breakdown</h3>{Object.entries(report.payments).map(([method, value]) => <p key={method}>{method} · {value.orderCount} orders · paid {formatNaira(value.paidKobo)} · pending {formatNaira(value.pendingKobo)} · refunded {formatNaira(value.refundedKobo)}</p>)}</article>
             <article><h3>Haven Moments</h3>{report.havenMoments.map((moment) => <p key={moment.id}>{moment.title} · {moment.views} views</p>)}</article>
             <article><h3>QR performance</h3>{report.qrCampaigns.map((campaign) => <p key={campaign.id}>{campaign.label} · {campaign.uniqueVisitors} unique visits · {campaign.completedOrders} fulfilled orders · {formatNaira(campaign.attributedSalesKobo)}</p>)}</article>
-            <article><h3>Organic search</h3><p>{report.organicSearch.landingVisits} landing visits · {report.organicSearch.menuViews} menu views · {report.organicSearch.completedOrders} fulfilled orders</p></article>
+            <article><h3>Organic search</h3><p>{report.organicSearch.landingVisits} landing visits · {report.organicSearch.menuViews} menu views · {report.organicSearch.completedOrders} fulfilled orders · {report.organicSearch.conversionRatePercent}% conversion</p></article>
             <article><h3>Feedback</h3><p>{report.feedback.received} received · {report.feedback.new} new · {report.feedback.reviewed} reviewed · {report.feedback.resolved} resolved</p></article>
           </div>
         </>
