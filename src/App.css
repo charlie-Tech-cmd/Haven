@@ -22,37 +22,36 @@
   text-decoration: none;
 }
 
-.brand-mark {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--haven-forest);
-  color: var(--haven-natural);
-  font-family: Georgia, serif;
-  font-size: 24px;
+.brand-logo {
+  width: 205px;
+  height: auto;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 100;
+  top: 8px;
+  left: 8px;
+  padding: 10px 14px;
+  transform: translateY(-150%);
+  background: #18332c;
+  color: #fff;
   font-weight: 700;
 }
 
-.brand > span:last-child {
-  display: flex;
-  flex-direction: column;
-  line-height: 1;
+.skip-link:focus {
+  transform: translateY(0);
 }
 
-.brand strong {
-  font-family: Georgia, serif;
-  font-size: 22px;
-}
-
-.brand small {
-  margin-top: 4px;
-  color: #61736d;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1.4px;
-  text-transform: uppercase;
+.offline-notice {
+  margin: 0;
+  padding: 11px 20px;
+  border-block: 1px solid #d8aa62;
+  background: #fff2d6;
+  color: #382a12;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .nav-links {
@@ -1593,6 +1592,34 @@
   gap: 10px;
 }
 
+.delivery-zone-editor {
+  margin-top: 18px;
+  padding-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.5fr) auto auto;
+  gap: 12px;
+  align-items: end;
+  border-top: 1px solid #dbe2dc;
+}
+
+.delivery-zone-editor .toggle-row {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.delivery-zone-editor .toggle-row input {
+  width: auto;
+}
+
+.delivery-zone-editor > button {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #cbd4ce;
+  background: #fff;
+  color: #18332c;
+  cursor: pointer;
+}
+
 .menu-editor,
 .moment-editor {
   margin-top: 25px;
@@ -1931,6 +1958,8 @@ footer {
     left: 24px;
     right: 24px;
     top: 82px;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
     display: none;
     padding: 22px;
     flex-direction: column;
@@ -2008,6 +2037,15 @@ footer {
 }
 
 @media (max-width: 600px) {
+  .delivery-zone-editor {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .brand-logo {
+    width: 180px;
+  }
+
   .site-header {
     padding: 20px;
   }
@@ -2703,6 +2741,10 @@ footer {
   justify-content: space-between;
   background: #f1eee6;
   color: #18332c;
+}
+
+.order-confirmation-logo {
+  margin: 0 auto 28px;
 }
 
 @media (max-width: 900px) {

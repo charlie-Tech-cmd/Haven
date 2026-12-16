@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   BrowserRouter,
@@ -325,28 +325,46 @@ function Header({
   onOpenCart: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const navToggleRef = useRef<HTMLButtonElement>(null)
 
   return (
     <header className="site-header">
-      <Link className="brand" to="/" aria-label="Haven home">
-        <span className="brand-mark">H</span>
-        <span>
-          <strong>Haven</strong>
-          <small>Kitchen Concept</small>
-        </span>
+      <Link className="brand" to="/" aria-label="Haven Kitchen Concept home">
+        <img className="brand-logo" src="/haven-logo.svg" alt="" />
       </Link>
       <button
+        ref={navToggleRef}
         className="nav-toggle"
         type="button"
-        aria-label="Toggle navigation"
+        aria-label={open ? 'Close navigation' : 'Open navigation'}
         aria-expanded={open}
+        aria-controls="primary-navigation"
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setOpen(false)
+            navToggleRef.current?.focus()
+          }
+        }}
       >
         <span />
         <span />
       </button>
-      <nav className={open ? 'nav-links nav-open' : 'nav-links'}>
+      <nav
+        id="primary-navigation"
+        className={open ? 'nav-links nav-open' : 'nav-links'}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setOpen(false)
+            navToggleRef.current?.focus()
+          }
+        }}
+      >
+        <NavLink to="/" end onClick={() => setOpen(false)}>Home</NavLink>
         <NavLink to="/menu" onClick={() => setOpen(false)}>Menu</NavLink>
+        <NavLink to="/track-order" onClick={() => setOpen(false)}>Orders</NavLink>
+        <NavLink to="/rewards" onClick={() => setOpen(false)}>Rewards</NavLink>
+        <NavLink to="/account" onClick={() => setOpen(false)}>Profile</NavLink>
         <NavLink to="/moments" onClick={() => setOpen(false)}>Haven Moments</NavLink>
         <NavLink to="/about" onClick={() => setOpen(false)}>About</NavLink>
         <NavLink to="/contact" onClick={() => setOpen(false)}>Contact</NavLink>
@@ -374,11 +392,7 @@ function Footer({ settings }: { settings: AdminSettings }) {
     <footer>
       <div>
         <Link className="brand footer-logo" to="/">
-          <span className="brand-mark">H</span>
-          <span>
-            <strong>Haven</strong>
-            <small>Kitchen Concept</small>
-          </span>
+          <img className="brand-logo" src="/haven-logo.svg" alt="Haven Kitchen Concept" />
         </Link>
         <p className="footer-tagline">“where Taste meet satisfaction”</p>
       </div>
@@ -2316,13 +2330,30 @@ function QrAdminPanel() {
       const svg = await response.text()
       const printWindow = window.open('', '_blank')
       if (!printWindow) throw new Error('The print window was blocked.')
+      const safeLabel = label.replace(/[&<>"']/g, (character) => {
+        switch (character) {
+          case '&':
+            return '&amp;'
+          case '<':
+            return '&lt;'
+          case '>':
+            return '&gt;'
+          case '"':
+            return '&quot;'
+          case "'":
+            return '&#39;'
+          default:
+            return character
+        }
+      })
+      const logoUrl = new URL('/haven-logo.svg', window.location.origin).href
       printWindow.document.write(`
         <!doctype html>
-        <html><head><title>${label} — Haven QR card</title></head>
+        <html><head><title>${safeLabel} — Haven QR card</title></head>
         <body style="font-family:Arial,sans-serif;text-align:center;padding:40px">
-          <h1 style="color:#18332c">Haven Kitchen Concept</h1>
+          <img src="${logoUrl}" alt="Haven Kitchen Concept" style="width:260px;height:auto">
           <div style="width:300px;margin:30px auto">${svg}</div>
-          <h2>${label}</h2>
+          <h2>${safeLabel}</h2>
           <p>where Taste meet satisfaction</p>
           <script>window.onload=()=>window.print()</script>
         </body></html>
@@ -2589,9 +2620,10 @@ function AdminDashboard({
   const [draftBrand, setDraftBrand] = useState<BrandContent>(() =>
     readStored(draftBrandContentKey, brand),
   )
-  const [draftSettings, setDraftSettings] = useState<AdminSettings>(() =>
-    readStored(draftSettingsKey, settings),
-  )
+  const [draftSettings, setDraftSettings] = useState<AdminSettings>(() => {
+    const stored = readStored(draftSettingsKey, settings)
+    return { ...stored, deliveryZones: stored.deliveryZones ?? [] }
+  })
   const [draftMenu, setDraftMenu] = useState<MenuItem[]>(() =>
     readStored(menuKey, menuItems),
   )
@@ -3462,6 +3494,109 @@ function AdminDashboard({
       </div>
 
       <div className="admin-panel">
+        <h2>Delivery zones</h2>
+        <p>
+          Add only areas Haven has confirmed it serves. Fees are entered in
+          naira; no city or service area is assumed. Delivery checkout remains
+          disabled until at least one verified zone is active.
+        </p>
+        {draftSettings.deliveryZones.map((zone, index) => (
+          <div className="delivery-zone-editor" key={zone.id}>
+            <label>
+              Service area
+              <input
+                value={zone.name}
+                onChange={(event) =>
+                  setDraftSettings((current) => ({
+                    ...current,
+                    deliveryZones: current.deliveryZones.map((entry, entryIndex) =>
+                      entryIndex === index
+                        ? { ...entry, name: event.target.value }
+                        : entry,
+                    ),
+                  }))
+                }
+              />
+            </label>
+            <label>
+              Delivery fee (NGN)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={(zone.feeKobo / 100).toFixed(2)}
+                onChange={(event) => {
+                  const amount = Number(event.target.value)
+                  setDraftSettings((current) => ({
+                    ...current,
+                    deliveryZones: current.deliveryZones.map((entry, entryIndex) =>
+                      entryIndex === index
+                        ? {
+                            ...entry,
+                            feeKobo: Number.isFinite(amount)
+                              ? Math.max(0, Math.round(amount * 100))
+                              : 0,
+                          }
+                        : entry,
+                    ),
+                  }))
+                }}
+              />
+            </label>
+            <label className="toggle-row">
+              <input
+                type="checkbox"
+                checked={zone.active}
+                onChange={(event) =>
+                  setDraftSettings((current) => ({
+                    ...current,
+                    deliveryZones: current.deliveryZones.map((entry, entryIndex) =>
+                      entryIndex === index
+                        ? { ...entry, active: event.target.checked }
+                        : entry,
+                    ),
+                  }))
+                }
+              />
+              Available at checkout
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setDraftSettings((current) => ({
+                  ...current,
+                  deliveryZones: current.deliveryZones.filter(
+                    (entry) => entry.id !== zone.id,
+                  ),
+                }))
+              }
+            >
+              Remove zone
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() =>
+            setDraftSettings((current) => ({
+              ...current,
+              deliveryZones: [
+                ...current.deliveryZones,
+                {
+                  id: `zone-${crypto.randomUUID()}`,
+                  name: '',
+                  feeKobo: 0,
+                  active: false,
+                },
+              ],
+            }))
+          }
+        >
+          Add delivery zone
+        </button>
+      </div>
+
+      <div className="admin-panel">
         <h2>Verified contact information</h2>
         <p>Publish only contact details supplied and verified by Haven.</p>
         {(
@@ -3713,9 +3848,19 @@ function AppShell() {
     () => defaultPageMetadata,
   )
   const [siteLoadError, setSiteLoadError] = useState('')
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [customer, setCustomer] = useState<CustomerProfile>(() =>
     readStored(customerKey, defaultCustomerProfile),
   )
+  useEffect(() => {
+    const updateOnlineStatus = () => setIsOnline(navigator.onLine)
+    window.addEventListener('online', updateOnlineStatus)
+    window.addEventListener('offline', updateOnlineStatus)
+    return () => {
+      window.removeEventListener('online', updateOnlineStatus)
+      window.removeEventListener('offline', updateOnlineStatus)
+    }
+  }, [])
   useEffect(() => {
     const controller = new AbortController()
     fetch('/api/site', { signal: controller.signal })
@@ -3743,11 +3888,11 @@ function AppShell() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        setSiteLoadError(
-          error instanceof Error
+        setSiteLoadError(!navigator.onLine
+          ? 'You are offline. Live menu availability and published business information may be out of date.'
+          : error instanceof Error
             ? error.message
-            : 'Published Haven content could not be loaded.',
-        )
+            : 'Published Haven content could not be loaded.')
       })
     return () => controller.abort()
   }, [])
@@ -3856,8 +4001,15 @@ function AppShell() {
         moments={moments}
         pageMetadata={pageMetadata}
       />
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <Header cartCount={cartCount} onOpenCart={() => setCartOpen(true)} />
-      <main>
+      {!isOnline && (
+        <p className="offline-notice" role="status" aria-live="polite">
+          You’re offline. Public content may be out of date; live availability,
+          checkout and payment require a connection. No order is submitted offline.
+        </p>
+      )}
+      <main id="main-content" tabIndex={-1}>
         {siteLoadError && (
           <p className="site-load-error" role="alert">{siteLoadError}</p>
         )}

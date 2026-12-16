@@ -28,6 +28,12 @@ export type PageMetadata = {
 
 export type AdminSettings = {
   categories: string[]
+  deliveryZones: Array<{
+    id: string
+    name: string
+    feeKobo: number
+    active: boolean
+  }>
   optionalServices: {
     promotions: boolean
     giftMeals: boolean
@@ -100,6 +106,7 @@ export const defaultBrandContent: BrandContent = {
 
 export const defaultSettings: AdminSettings = {
   categories: ['Popular', 'Rice', 'Soups', 'Small chops', 'Desserts'],
+  deliveryZones: [],
   optionalServices: {
     promotions: false,
     giftMeals: false,

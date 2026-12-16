@@ -181,6 +181,32 @@ function validSite(site, reservationsEnabled) {
 
   const settings = site.settings
   const categories = validStringList(settings.categories, 'Categories', 100)
+  const deliveryZoneInput = settings.deliveryZones ?? []
+  if (!Array.isArray(deliveryZoneInput) || deliveryZoneInput.length > 100) {
+    throw new Error('Delivery zones must be a list.')
+  }
+  const deliveryZones = deliveryZoneInput.map((zone) => {
+    if (
+      !isRecord(zone) ||
+      typeof zone.id !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,100}$/.test(zone.id) ||
+      !Number.isSafeInteger(zone.feeKobo) ||
+      zone.feeKobo < 0 ||
+      zone.feeKobo > 100_000_000 ||
+      typeof zone.active !== 'boolean'
+    ) {
+      throw new Error('A delivery zone is invalid.')
+    }
+    return {
+      id: zone.id,
+      name: text(zone.name, 'Delivery zone name', 120),
+      feeKobo: zone.feeKobo,
+      active: zone.active,
+    }
+  })
+  if (new Set(deliveryZones.map((zone) => zone.id)).size !== deliveryZones.length) {
+    throw new Error('Delivery zone identifiers must be unique.')
+  }
   const optionalServices = settings.optionalServices
   const contact = settings.contact
   if (!isRecord(optionalServices) || !isRecord(contact)) {
@@ -277,6 +303,7 @@ function validSite(site, reservationsEnabled) {
     brand,
     settings: {
       categories,
+      deliveryZones,
       optionalServices: normalizedServices,
       contact: normalizedContact,
       socialLinks: normalizedSocialLinks,

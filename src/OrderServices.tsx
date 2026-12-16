@@ -211,7 +211,23 @@ export function GiftOrderPage({
             <label key={key}>
               {label}
               <input
-                type={key === 'payerEmail' ? 'email' : 'text'}
+                type={
+                  key === 'payerEmail'
+                    ? 'email'
+                    : key === 'payerPhone'
+                      ? 'tel'
+                      : 'text'
+                }
+                autoComplete={
+                  key === 'payerEmail'
+                    ? 'email'
+                    : key === 'payerPhone'
+                      ? 'tel'
+                      : 'name'
+                }
+                inputMode={key === 'payerPhone' ? 'tel' : undefined}
+                maxLength={key === 'payerPhone' ? 19 : undefined}
+                placeholder={key === 'payerPhone' ? '080… or +234…' : undefined}
                 value={form[key as keyof typeof form]}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -242,6 +258,11 @@ export function GiftOrderPage({
           <label>
             Recipient phone
             <input
+              type="tel"
+              autoComplete="tel"
+              inputMode="tel"
+              maxLength={19}
+              placeholder="080… or +234…"
               value={form.recipientPhone}
               onChange={(event) =>
                 setForm((current) => ({
@@ -253,7 +274,7 @@ export function GiftOrderPage({
             />
           </label>
           <label>
-            Delivery address
+            Delivery address, area and nearest landmark
             <textarea
               value={form.recipientAddress}
               onChange={(event) =>
@@ -262,6 +283,7 @@ export function GiftOrderPage({
                   recipientAddress: event.target.value,
                 }))
               }
+              placeholder="Street or estate, area, and a nearby landmark"
               required
             />
           </label>
@@ -863,6 +885,11 @@ export function GroupOrderPage({
           <label>
             Organizer phone
             <input
+              type="tel"
+              autoComplete="tel"
+              inputMode="tel"
+              maxLength={19}
+              placeholder="080… or +234…"
               value={finalizeForm.phone}
               onChange={(event) =>
                 setFinalizeForm((current) => ({
@@ -873,7 +900,7 @@ export function GroupOrderPage({
             />
           </label>
           <label>
-            Delivery address
+            Delivery address, area and nearest landmark
             <textarea
               value={finalizeForm.address}
               onChange={(event) =>
@@ -882,6 +909,7 @@ export function GroupOrderPage({
                   address: event.target.value,
                 }))
               }
+              placeholder="Street or estate, area, and a nearby landmark"
             />
           </label>
           <label>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 140">
+  <g>
+    <rect width="128" height="128" fill="#18332c"/>
+    <path d="M24 54 64 22l40 32" fill="none" stroke="#f5bd63" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+    <path d="M40 56v49m48-49v49M40 80h48" fill="none" stroke="#fdfcf8" stroke-linecap="round" stroke-width="8"/>
+    <path d="M30 109h68" fill="none" stroke="#c85835" stroke-linecap="round" stroke-width="5"/>
+  </g>
+  <text x="150" y="80" fill="#18332c" font-family="Georgia,serif" font-size="66">Haven</text>
+  <text x="155" y="111" fill="#61736d" font-family="Arial,sans-serif" font-size="21" font-weight="700" letter-spacing="2.7">KITCHEN CONCEPT</text>
+</svg>

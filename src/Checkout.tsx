@@ -5,6 +5,11 @@ import type { CustomerProfile, MenuItem } from './experience'
 
 type CheckoutConfig = {
   deliveryEnabled: boolean
+  deliveryZones: Array<{
+    id: string
+    name: string
+    feeKobo: number
+  }>
   pickupEnabled: boolean
   scheduledEnabled: boolean
   tableEnabled: boolean
@@ -110,6 +115,7 @@ export function CheckoutPage({
     'delivery' | 'pickup' | 'table'
   >(tableParam ? 'table' : 'delivery')
   const [tableId, setTableId] = useState(tableParam ?? '')
+  const [deliveryZoneId, setDeliveryZoneId] = useState('')
   const [scheduledAt, setScheduledAt] = useState('')
   const [discountInput, setDiscountInput] = useState('')
   const [discountCode, setDiscountCode] = useState('')
@@ -148,6 +154,7 @@ export function CheckoutPage({
     fulfillment,
     scheduledAt,
     tableId,
+    deliveryZoneId,
     discountCode,
     rewardPoints: Number(rewardPoints) || 0,
     rewardProfileId: retentionProfileId(),
@@ -170,6 +177,7 @@ export function CheckoutPage({
       })
       .then((nextConfig) => {
         setConfig(nextConfig)
+        setDeliveryZoneId(nextConfig.deliveryZones[0]?.id ?? '')
         setPaymentMethod(nextConfig.paymentMethods[0]?.id ?? '')
         if (!nextConfig.deliveryEnabled && nextConfig.pickupEnabled) {
           setFulfillment('pickup')
@@ -268,6 +276,8 @@ export function CheckoutPage({
           type: fulfillment,
           scheduledAt: scheduledAt || null,
           tableId: fulfillment === 'table' ? tableId : undefined,
+          deliveryZoneId:
+            fulfillment === 'delivery' ? deliveryZoneId || undefined : undefined,
         },
         discountCode,
         rewardPoints: Number(rewardPoints) || 0,
@@ -312,11 +322,16 @@ export function CheckoutPage({
     rewardPoints,
     scheduledAt,
     tableId,
+    deliveryZoneId,
   ])
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!quoteIsCurrent || !quote || !config) return
+    if (!navigator.onLine) {
+      setOrderError('You are offline. No order has been submitted. Reconnect and try again.')
+      return
+    }
     setSubmitting(true)
     setOrderError('')
     setOrderResult(null)
@@ -333,6 +348,8 @@ export function CheckoutPage({
             type: fulfillment,
             scheduledAt: scheduledAt || null,
             tableId: fulfillment === 'table' ? tableId : undefined,
+            deliveryZoneId:
+              fulfillment === 'delivery' ? deliveryZoneId || undefined : undefined,
           },
           discountCode,
           rewardPoints: Number(rewardPoints) || 0,
@@ -385,6 +402,11 @@ export function CheckoutPage({
   if (orderResult) {
     return (
       <section className="order-confirmation">
+        <img
+          className="brand-logo order-confirmation-logo"
+          src="/haven-logo.svg"
+          alt="Haven Kitchen Concept"
+        />
         <span className="section-kicker">Order received</span>
         <h1>Thank you, {name || 'Haven customer'}.</h1>
         <p>
@@ -478,6 +500,25 @@ export function CheckoutPage({
                 </label>
               )}
             </div>
+            {fulfillment === 'delivery' &&
+              config &&
+              config.deliveryZones.length > 0 && (
+              <label>
+                Delivery zone
+                <select
+                  value={deliveryZoneId}
+                  onChange={(event) => setDeliveryZoneId(event.target.value)}
+                  required
+                >
+                  {config.deliveryZones.map((zone) => (
+                    <option key={zone.id} value={zone.id}>
+                      {zone.name} — {formatNaira(zone.feeKobo)}
+                    </option>
+                  ))}
+                </select>
+                <small>Choose the area that matches your delivery address.</small>
+              </label>
+            )}
             {config?.scheduledEnabled && (
               <label>
                 Schedule for later
@@ -515,10 +556,16 @@ export function CheckoutPage({
               <label>
                 Phone number
                 <input
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  maxLength={19}
                   value={phone}
                   onChange={(event) => setPhone(event.target.value)}
+                  placeholder="080… or +234…"
                   required
                 />
+                <small>Enter a local Nigerian number or an international-format number.</small>
               </label>
               <label>
                 Email
@@ -530,10 +577,11 @@ export function CheckoutPage({
               </label>
               {fulfillment === 'delivery' && (
                 <label className="wide-field">
-                  Delivery address
+                  Delivery address, area and nearest landmark
                   <textarea
                     value={address}
                     onChange={(event) => setAddress(event.target.value)}
+                    placeholder="Street or estate, area, and a nearby landmark"
                     required
                   />
                 </label>

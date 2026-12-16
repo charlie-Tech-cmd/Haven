@@ -188,6 +188,52 @@ test('administrative changes persist and reservations remain disabled by default
   assert.equal(restored.getSite().site.brand.mission, 'Mission')
 })
 
+test('delivery zones are normalized, configurable and uniquely identified', (t) => {
+  const { manager } = createManager(t)
+  const current = manager.getSite()
+  assert.deepEqual(current.site.settings.deliveryZones ?? [], [])
+
+  const deliveryZones = [
+    {
+      id: 'zone-area-1',
+      name: 'Verified service area',
+      feeKobo: 250000,
+      active: true,
+    },
+    {
+      id: 'zone-area-2',
+      name: 'Paused service area',
+      feeKobo: 0,
+      active: false,
+    },
+  ]
+  const updated = manager.updateSite({
+    ...current,
+    site: {
+      ...current.site,
+      settings: { ...current.site.settings, deliveryZones },
+    },
+  })
+  assert.deepEqual(updated.site.settings.deliveryZones, deliveryZones)
+  assert.throws(
+    () =>
+      manager.updateSite({
+        ...updated,
+        site: {
+          ...updated.site,
+          settings: {
+            ...updated.site.settings,
+            deliveryZones: [
+              deliveryZones[0],
+              { ...deliveryZones[1], id: deliveryZones[0].id },
+            ],
+          },
+        },
+      }),
+    /delivery zone identifiers must be unique/i,
+  )
+})
+
 test('customer policies require complete content before publication', (t) => {
   const { manager } = createManager(t)
   const current = manager.getSite()

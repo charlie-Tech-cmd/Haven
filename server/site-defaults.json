@@ -43,6 +43,7 @@
   },
   "settings": {
     "categories": ["Popular", "Rice", "Soups", "Small chops", "Desserts"],
+    "deliveryZones": [],
     "optionalServices": {
       "promotions": false,
       "giftMeals": false,

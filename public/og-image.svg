@@ -1,10 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#18332c"/>
-  <circle cx="150" cy="150" r="72" fill="#f5bd63"/>
-  <text x="150" y="180" text-anchor="middle" font-family="Georgia,serif" font-size="96" font-weight="700" fill="#18332c">H</text>
-  <text x="265" y="220" font-family="Georgia,serif" font-size="96" fill="#ffffff">Haven</text>
-  <text x="270" y="280" font-family="Arial,sans-serif" font-size="24" letter-spacing="5" fill="#f5bd63">KITCHEN CONCEPT</text>
-  <text x="270" y="390" font-family="Georgia,serif" font-size="58" fill="#ffffff">where Taste meet satisfaction</text>
-  <rect x="270" y="445" width="220" height="4" fill="#c85835"/>
-  <text x="270" y="505" font-family="Arial,sans-serif" font-size="24" fill="#b8c6c1">Nigerian food · thoughtful hospitality · convenient ordering</text>
+  <g transform="translate(85 86) scale(1.05)">
+    <rect width="128" height="128" fill="#f5bd63"/>
+    <path d="M24 54 64 22l40 32" fill="none" stroke="#18332c" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+    <path d="M40 56v49m48-49v49M40 80h48" fill="none" stroke="#fdfcf8" stroke-linecap="round" stroke-width="8"/>
+    <path d="M30 109h68" fill="none" stroke="#c85835" stroke-linecap="round" stroke-width="5"/>
+  </g>
+  <text x="260" y="176" font-family="Georgia,serif" font-size="96" fill="#ffffff">Haven</text>
+  <text x="267" y="228" font-family="Arial,sans-serif" font-size="24" font-weight="700" letter-spacing="5" fill="#f5bd63">KITCHEN CONCEPT</text>
+  <text x="88" y="385" font-family="Georgia,serif" font-size="58" fill="#ffffff">where Taste meet satisfaction</text>
+  <rect x="90" y="438" width="220" height="4" fill="#c85835"/>
+  <text x="90" y="500" font-family="Arial,sans-serif" font-size="24" fill="#b8c6c1">Nigerian food · thoughtful hospitality · convenient ordering</text>
 </svg>

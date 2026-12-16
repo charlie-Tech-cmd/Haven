@@ -262,6 +262,10 @@ app.post(
 )
 
 app.use(express.json({ limit: '100kb' }))
+app.use('/api', (_request, response, next) => {
+  response.set('Cache-Control', 'no-store')
+  next()
+})
 
 app.post('/api/retention/consent', (request, response) => {
   try {
@@ -981,14 +985,18 @@ class ValidationError extends Error {
 }
 
 function publicConfig() {
+  const activeZones = activeDeliveryZones()
+  const deliveryZones = activeZones
+    .map(({ id, name, feeKobo }) => ({ id, name, feeKobo }))
   return {
-    deliveryEnabled: config.deliveryEnabled,
+    deliveryEnabled: config.deliveryEnabled && activeZones.length > 0,
     pickupEnabled: config.pickupEnabled,
     scheduledEnabled: config.scheduledEnabled,
     giftEnabled: config.giftEnabled,
     groupEnabled: config.groupEnabled,
     rewardsEnabled: config.rewardsEnabled,
     tableEnabled: config.tableEnabled,
+    deliveryZones,
     paymentMethods: enabledPaymentMethods().map((method) => ({
       id: method.id,
       label: method.label,
@@ -998,6 +1006,12 @@ function publicConfig() {
     })),
     rewardRules: config.rewardRules,
   }
+}
+
+function activeDeliveryZones() {
+  return (adminManager.getSite().site.settings.deliveryZones ?? []).filter(
+    (zone) => zone.active,
+  )
 }
 
 function validateFulfillment(fulfillment) {
@@ -1014,6 +1028,17 @@ function validateFulfillment(fulfillment) {
     !config.deliveryEnabled
   ) {
     throw new ValidationError('Delivery is not currently enabled.')
+  }
+  if (fulfillment.type === 'delivery') {
+    const activeZones = activeDeliveryZones()
+    if (activeZones.length === 0) {
+      throw new ValidationError(
+        'Delivery is unavailable until verified delivery zones are configured.',
+      )
+    }
+    if (!activeZones.some((zone) => zone.id === fulfillment.deliveryZoneId)) {
+      throw new ValidationError('Choose a currently available delivery zone.')
+    }
   }
   if (
     fulfillment.type === 'pickup' &&
@@ -1205,9 +1230,15 @@ function buildQuote(body) {
     }
   }
 
+  const deliveryZone =
+    body.fulfillment.type === 'delivery'
+      ? activeDeliveryZones().find(
+          (zone) => zone.id === body.fulfillment.deliveryZoneId,
+        )
+      : undefined
   const deliveryFeeKobo =
     body.fulfillment.type === 'delivery'
-      ? config.deliveryFeeKobo
+      ? deliveryZone?.feeKobo ?? config.deliveryFeeKobo
       : body.fulfillment.type === 'pickup'
         ? config.pickupFeeKobo
         : 0
@@ -1244,7 +1275,8 @@ function validateCustomer(customer, fulfillment) {
   }
   if (
     typeof customer.phone !== 'string' ||
-    customer.phone.replace(/\D/g, '').length < 7
+    customer.phone.replace(/\D/g, '').length < 7 ||
+    customer.phone.replace(/\D/g, '').length > 15
   ) {
     throw new ValidationError('Enter a valid contact number.')
   }

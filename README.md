@@ -24,6 +24,12 @@ This build includes:
   delivery, refund, privacy and feedback policies
 - A warm cream, deep green and earthy accent design system, food-led imagery,
   responsive layouts, readable cards and reduced-motion support
+- A Haven roof-and-home lettermark with matching website, QR print-card,
+  favicon, Apple touch and Android launcher assets
+- An installable progressive web app with a public-page offline fallback;
+  checkout, order submission, payment and customer APIs are never cached
+- Published, server-priced delivery zones that owners can configure using
+  verified service areas and Naira fees
 - Haven Moments discovery cards
 - Filterable restaurant menu
 - Interactive order basket
@@ -67,6 +73,21 @@ requires the owner access token and stores the approved content on the server
 under `HAVEN_DATA_DIR`. Customer preferences remain on the current device. The
 checkout API validates prices, availability, extras, modifiers, discounts and
 fees on the server and ignores client-submitted totals.
+
+Delivery zones are edited in the owner dashboard under **Delivery zones**.
+Only active, verified areas appear at checkout; each zone's fee is recalculated
+and validated on the server. Delivery checkout remains disabled until at least
+one verified zone is active. The site does not assume a Nigerian city or
+service area.
+
+The PWA caches the public app shell and explicitly allowed, query-free public
+pages only. API, admin, account, rewards, checkout, order-tracking and payment
+routes are not cached. Customers need a connection to submit orders or pay; the
+offline screen states that no order or payment was submitted. Private customer
+data is not stored in the service-worker cache.
+
+Brand raster assets in `public` are generated from the Haven lettermark by
+`scripts/generate-brand-icons.ps1` on Windows with .NET `System.Drawing`.
 
 Production use requires authenticated administration, a durable backend,
 secure account handling, live order history, persistent order storage and
