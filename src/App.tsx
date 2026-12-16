@@ -43,6 +43,12 @@ import { cartEntryKey } from './cart'
 import { CheckoutPage } from './Checkout'
 import './App.css'
 
+declare global {
+  interface Window {
+    gtag?: (...args: unknown[]) => void
+  }
+}
+
 const currentYear = new Date().getFullYear()
 
 const faqItems = [
@@ -76,6 +82,14 @@ function formatNaira(priceKobo: number) {
   }).format(priceKobo / 100)
 }
 
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+}
+
 function currentCampaignCode() {
   return new URLSearchParams(window.location.search).get('campaign')
 }
@@ -96,11 +110,165 @@ function trackQrEvent(
   }).catch(() => undefined)
 }
 
+function trackAnalyticsEvent(
+  event: 'organic_landing' | 'menu_view' | 'add_to_cart' | 'order_completed',
+  details: Record<string, string | number> = {},
+) {
+  const eventId = crypto.randomUUID()
+  const source = currentCampaignCode() ? 'qr' : 'organic'
+  void fetch('/api/analytics/event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      event,
+      eventId,
+      source,
+      page: window.location.pathname,
+      ...details,
+    }),
+  }).catch(() => undefined)
+  if (typeof window.gtag === 'function') {
+    window.gtag('event', event, {
+      event_id: eventId,
+      source,
+      ...details,
+    })
+  }
+}
+
 function ScrollToTop() {
   const location = useLocation()
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [location.pathname])
+  return null
+}
+
+function DocumentSeo({
+  menuItems,
+  moments,
+}: {
+  menuItems: MenuItem[]
+  moments: HavenMoment[]
+}) {
+  const location = useLocation()
+  useEffect(() => {
+    const path = location.pathname
+    const item = menuItems.find((candidate) => `/menu/${candidate.slug}` === path)
+    const moment = moments.find((candidate) => `/moments/${candidate.id}` === path)
+    const publicTitles: Record<string, { title: string; description: string }> = {
+      '/': {
+        title: 'Haven Kitchen Concept | where Taste meet satisfaction',
+        description:
+          'Discover delicious meals, explore the Haven menu and enjoy convenient food experiences made with you in mind.',
+      },
+      '/menu': {
+        title: 'Haven Menu | Nigerian Meals and Food Ordering',
+        description:
+          'Browse Haven meals, prices, availability and useful menu information.',
+      },
+      '/moments': {
+        title: 'Haven Moments | Meals for Every Occasion',
+        description:
+          'Discover Haven meals for family meals, quick lunches, celebrations, office orders and gifts.',
+      },
+      '/about': {
+        title: 'About Haven Kitchen Concept',
+        description:
+          'Learn about Haven Kitchen Concept, warm hospitality and convenient food experiences.',
+      },
+      '/mission': {
+        title: 'Our Mission | Haven Kitchen Concept',
+        description:
+          'Read the Haven Kitchen Concept mission for quality meals and thoughtful service.',
+      },
+      '/vision': {
+        title: 'Our Vision | Haven Kitchen Concept',
+        description:
+          'Read the Haven Kitchen Concept vision for a trusted, memorable food brand.',
+      },
+      '/values': {
+        title: 'Our Core Values | Haven Kitchen Concept',
+        description:
+          'Explore Haven Kitchen Concept core values and principles.',
+      },
+      '/contact': {
+        title: 'Contact Haven Kitchen Concept',
+        description:
+          'Contact Haven using verified business details published by the business.',
+      },
+      '/faq': {
+        title: 'Haven FAQ | Ordering and Menu Information',
+        description:
+          'Read frequently asked questions about the Haven menu and ordering experience.',
+      },
+    }
+    const metadata = item
+      ? {
+          title: `${item.name} | Haven Kitchen Concept`,
+          description: item.description,
+        }
+      : moment
+        ? {
+            title: `${moment.title} | Haven Moments`,
+            description: moment.description,
+          }
+        : publicTitles[path] ?? {
+            title: 'Haven Kitchen Concept',
+            description:
+              'Discover Haven meals and convenient food experiences.',
+          }
+    document.title = metadata.title
+    const description = document.querySelector<HTMLMetaElement>(
+      'meta[name="description"]',
+    )
+    description?.setAttribute('content', metadata.description)
+    let canonical = document.querySelector<HTMLLinkElement>(
+      'link[rel="canonical"]',
+    )
+    if (!canonical) {
+      canonical = document.createElement('link')
+      canonical.rel = 'canonical'
+      document.head.append(canonical)
+    }
+    canonical?.setAttribute(
+      'href',
+      `${window.location.origin}${path}`,
+    )
+    const privatePaths = [
+      '/account',
+      '/checkout',
+      '/track-order',
+      '/admin',
+      '/feedback',
+      '/packaging',
+      '/promotions',
+      '/gift-meals',
+      '/reservations',
+      '/catering',
+    ]
+    if (
+      !privatePaths.includes(path) &&
+      !sessionStorage.getItem('haven-organic-landing')
+    ) {
+      sessionStorage.setItem('haven-organic-landing', '1')
+      trackAnalyticsEvent('organic_landing')
+    }
+    let robots = document.querySelector<HTMLMetaElement>(
+      'meta[name="robots"]',
+    )
+    if (!robots) {
+      robots = document.createElement('meta')
+      robots.name = 'robots'
+      document.head.append(robots)
+    }
+    robots?.setAttribute(
+      'content',
+      privatePaths.includes(path)
+        ? 'noindex,nofollow,noarchive'
+        : 'index,follow',
+    )
+  }, [location.pathname, menuItems, moments])
   return null
 }
 
@@ -454,7 +622,14 @@ function MenuPage({
 }) {
   const location = useLocation()
   const tableId = new URLSearchParams(location.search).get('table')
-  const [category, setCategory] = useState('All')
+  const { category: categoryParam } = useParams()
+  const routeCategory = categoryParam
+    ? settings.categories.find(
+        (category) => slugify(category) === categoryParam,
+      )
+    : undefined
+  const [selectedCategory, setSelectedCategory] = useState('All')
+  const category = routeCategory ?? selectedCategory
   const [search, setSearch] = useState('')
   const [maxPrice, setMaxPrice] = useState(15000)
   const [availability, setAvailability] = useState('All')
@@ -465,6 +640,7 @@ function MenuPage({
   )
   useEffect(() => {
     trackQrEvent('menu_view')
+    trackAnalyticsEvent('menu_view')
   }, [])
   const visible = useMemo(() => {
     const result = menuItems.filter((item) => {
@@ -573,7 +749,7 @@ function MenuPage({
               type="button"
               className={category === item ? 'active' : ''}
               key={item}
-              onClick={() => setCategory(item)}
+              onClick={() => setSelectedCategory(item)}
             >
               {item}
             </button>
@@ -852,6 +1028,33 @@ function MomentsPage({
   moments: HavenMoment[]
   menuItems: MenuItem[]
 }) {
+  const { slug } = useParams()
+  const selectedMoment = slug
+    ? moments.find((moment) => moment.id === slug)
+    : null
+  if (selectedMoment) {
+    const curated = menuItems.filter((item) =>
+      selectedMoment.itemIds.includes(item.id),
+    )
+    return (
+      <>
+        <PageHero
+          kicker="Haven Moment"
+          title={selectedMoment.title}
+          description={selectedMoment.description}
+        />
+        <section className="moments-page-grid">
+          {curated.map((item) => (
+            <Link to={`/menu/${item.slug}`} key={item.id}>
+              <img src={item.image} alt={item.name} />
+              <h2>{item.name}</h2>
+              <p>{formatNaira(item.priceKobo)}</p>
+            </Link>
+          ))}
+        </section>
+      </>
+    )
+  }
   return (
     <>
       <PageHero
@@ -879,7 +1082,7 @@ function MomentsPage({
               {moment.scheduledService && (
                 <small>Scheduled pickup or delivery can be requested where available.</small>
               )}
-              <Link to="/menu">Explore full menu →</Link>
+              <Link to={`/moments/${moment.id}`}>Explore this Moment →</Link>
             </article>
           )
         })}
@@ -2953,6 +3156,7 @@ function AppShell() {
   ) {
     const item = menuItems.find((candidate) => candidate.id === id)
     if (!item?.available) return
+    trackAnalyticsEvent('add_to_cart', { itemId: id })
     trackQrEvent('add_to_cart')
     const entry: CartEntry = { id, quantity: 1, extras, modifiers }
     const key = cartEntryKey(entry)
@@ -2988,13 +3192,16 @@ function AppShell() {
   return (
     <div className="site-shell">
       <ScrollToTop />
+      <DocumentSeo menuItems={menuItems} moments={moments} />
       <Header cartCount={cartCount} onOpenCart={() => setCartOpen(true)} />
       <main>
         <Routes>
           <Route path="/" element={<Home brand={brand} settings={settings} menuItems={menuItems} moments={moments} onAdd={addToCart} />} />
           <Route path="/menu" element={<MenuPage settings={settings} menuItems={menuItems} onAdd={addToCart} />} />
+          <Route path="/menu/category/:category" element={<MenuPage settings={settings} menuItems={menuItems} onAdd={addToCart} />} />
           <Route path="/menu/:slug" element={<FoodDetail menuItems={menuItems} onAdd={addToCart} />} />
           <Route path="/moments" element={<MomentsPage moments={moments} menuItems={menuItems} />} />
+          <Route path="/moments/:slug" element={<MomentsPage moments={moments} menuItems={menuItems} />} />
           <Route path="/about" element={<BrandPage type="about" brand={brand} />} />
           <Route path="/mission" element={<BrandPage type="mission" brand={brand} />} />
           <Route path="/vision" element={<BrandPage type="vision" brand={brand} />} />
@@ -3052,6 +3259,10 @@ function AppShell() {
                   }
                   setCustomer(nextCustomer)
                   writeStored(customerKey, nextCustomer)
+                  trackAnalyticsEvent('order_completed', {
+                    orderId: order.orderId,
+                    valueKobo: order.quote.totalKobo,
+                  })
                 }}
               />
             }

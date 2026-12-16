@@ -27,6 +27,8 @@ This build includes:
   management with stable redirects, SVG/PNG downloads and print cards
 - Privacy-conscious QR analytics for raw scans, unique visitors, landing visits,
   menu views, add-to-cart events, completed orders and attributed sales
+- Server-readable public SEO pages, unique metadata, canonical URLs,
+  structured data, sitemap, robots.txt and private-route noindex directives
 - Validated order lifecycle for delivery and pickup, explicit failure,
   cancellation, rejection and refund states
 - Live server order tracking with optional real rider tracking
@@ -73,6 +75,25 @@ receives provider secrets or card credentials.
 
 Provider callbacks and webhooks are verified by the server. A browser success
 page only displays server-retrieved status; it never marks an order paid.
+
+## Search Console and analytics
+
+Set `HAVEN_PUBLIC_URL` to the verified public HTTPS origin. Set
+`HAVEN_SEARCH_CONSOLE_VERIFICATION` to the verification token issued by
+Google Search Console. Set `HAVEN_ANALYTICS_PROVIDER=ga4` and
+`HAVEN_GA_MEASUREMENT_ID` to enable GA4.
+
+After deployment:
+
+1. Verify the website in Google Search Console using the generated meta tag.
+2. Submit `https://<public-origin>/sitemap.xml`.
+3. Monitor indexed pages, search impressions, clicks and queries.
+4. Use the analytics report to review menu engagement and order conversion.
+
+Private accounts, checkout, tracking, administration and personal order pages
+are excluded from indexing. The public sitemap contains only indexable Haven
+pages. Use verified business details only; the website does not invent
+locations, contact details or operating hours.
 
 ## Run locally
 

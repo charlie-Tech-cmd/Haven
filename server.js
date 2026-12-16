@@ -17,12 +17,19 @@ import {
   createQrManager,
   parseCookies,
 } from './server/qr-module.js'
+import { createSeoModule } from './server/seo.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
 const root = dirname(fileURLToPath(import.meta.url))
 const catalog = JSON.parse(
   readFileSync(join(root, 'server', 'catalog.json'), 'utf8'),
+)
+const moments = JSON.parse(
+  readFileSync(join(root, 'server', 'moments.json'), 'utf8'),
+)
+const redirectRules = JSON.parse(
+  readFileSync(join(root, 'server', 'redirects.json'), 'utf8'),
 )
 const config = JSON.parse(
   readFileSync(join(root, 'server', 'checkout-config.json'), 'utf8'),
@@ -34,10 +41,14 @@ const paymentReferences = new Map()
 const paymentEvents = new Map()
 const idempotentOrders = new Map()
 const feedbacks = new Map()
+const analyticsEvents = []
+const analyticsEventIds = new Set()
 const providerName = getConfiguredProviderName()
 const paymentProvider = createPaymentProvider(providerName)
 const notificationProvider = createNotificationProvider()
 const frontendUrl = (process.env.HAVEN_FRONTEND_URL ?? 'http://localhost:5173')
+  .replace(/\/$/, '')
+const publicUrl = (process.env.HAVEN_PUBLIC_URL ?? frontendUrl)
   .replace(/\/$/, '')
 const callbackBaseUrl =
   (
@@ -50,6 +61,17 @@ const riderTrackingUrl = process.env.HAVEN_RIDER_TRACKING_URL
 const qrManager = createQrManager({
   frontendUrl,
   tableEnabled,
+})
+const seoManager = createSeoModule({
+  root,
+  publicUrl,
+  catalog,
+  moments,
+  verification: process.env.HAVEN_SEARCH_CONSOLE_VERIFICATION ?? '',
+  analyticsId:
+    process.env.HAVEN_ANALYTICS_PROVIDER === 'ga4'
+      ? process.env.HAVEN_GA_MEASUREMENT_ID ?? ''
+      : '',
 })
 
 function providerMethodsAvailable() {
@@ -111,6 +133,129 @@ app.post(
 
 app.use(express.json({ limit: '100kb' }))
 
+if (process.env.HAVEN_FORCE_HTTPS === 'true') {
+  app.set('trust proxy', 1)
+}
+
+app.use((request, response, next) => {
+  if (request.method !== 'GET') {
+    next()
+    return
+  }
+
+  const rule = redirectRules.find(
+    (candidate) => candidate.from === request.path,
+  )
+  if (rule) {
+    response.redirect(
+      rule.status ?? 301,
+      `${rule.to}${request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''}`,
+    )
+    return
+  }
+
+  if (
+    process.env.HAVEN_FORCE_HTTPS === 'true' &&
+    request.protocol !== 'https'
+  ) {
+    const target = new URL(request.originalUrl, publicUrl)
+    target.protocol = 'https:'
+    response.redirect(308, target.toString())
+    return
+  }
+
+  if (request.path !== '/' && request.path.endsWith('/')) {
+    const target = request.originalUrl.slice(0, -1)
+    response.redirect(308, target)
+    return
+  }
+  next()
+})
+
+if (process.env.HAVEN_PERFORMANCE_MONITORING === 'true') {
+  app.use((request, response, next) => {
+    const startedAt = performance.now()
+    response.once('finish', () => {
+      console.log(
+        JSON.stringify({
+          type: 'performance',
+          method: request.method,
+          status: response.statusCode,
+          durationMs: Math.round(performance.now() - startedAt),
+        }),
+      )
+    })
+    next()
+  })
+}
+
+app.get('/robots.txt', (_request, response) => {
+  response.type('text/plain').send(seoManager.robotsTxt())
+})
+
+app.get('/sitemap.xml', (_request, response) => {
+  response.type('application/xml').send(seoManager.sitemapXml())
+})
+
+function servePublicSeo(request, response) {
+  const html = seoManager.render(request.path)
+  if (!html) {
+    response
+      .status(404)
+      .set('X-Robots-Tag', 'noindex,nofollow')
+      .send(seoManager.notFoundHtml())
+    return
+  }
+  response
+    .set('X-Robots-Tag', 'index,follow')
+    .send(html)
+}
+
+function servePrivateSeo(request, response) {
+  response
+    .set('X-Robots-Tag', 'noindex,nofollow,noarchive')
+    .send(seoManager.privateHtml(request.path))
+}
+
+const publicSeoRoutes = [
+  '/',
+  '/menu',
+  '/moments',
+  '/about',
+  '/mission',
+  '/vision',
+  '/values',
+  '/contact',
+  '/faq',
+  '/privacy',
+  '/terms',
+  '/delivery-pickup',
+]
+
+publicSeoRoutes.forEach((route) => {
+  app.get(route, servePublicSeo)
+})
+app.get('/menu/category/:category', servePublicSeo)
+app.get('/menu/:slug', servePublicSeo)
+app.get('/moments/:slug', servePublicSeo)
+
+const privateSeoRoutes = [
+  '/account',
+  '/checkout',
+  '/track-order',
+  '/admin',
+  '/feedback',
+  '/packaging',
+  '/promotions',
+  '/gift-meals',
+  '/reservations',
+  '/catering',
+]
+
+privateSeoRoutes.forEach((route) => {
+  app.get(route, servePrivateSeo)
+})
+
 app.get('/qr/:code', (request, response) => {
   qrManager.redirect(request, response)
 })
@@ -123,6 +268,52 @@ app.post('/api/analytics/qr-event', (request, response) => {
       code: request.body.code,
       eventId: request.body.eventId,
       visitorId,
+    })
+
+    app.post('/api/analytics/event', (request, response) => {
+      const allowedEvents = new Set([
+        'organic_landing',
+        'menu_view',
+        'add_to_cart',
+        'order_completed',
+      ])
+      const event = request.body.event
+      const eventId = request.body.eventId
+      if (
+        !allowedEvents.has(event) ||
+        typeof eventId !== 'string' ||
+        eventId.length < 10 ||
+        eventId.length > 100
+      ) {
+        response.status(400).json({
+          error: 'Analytics event is invalid.',
+        })
+        return
+      }
+      if (analyticsEventIds.has(eventId)) {
+        response.json({ recorded: false })
+        return
+      }
+      analyticsEventIds.add(eventId)
+      analyticsEvents.push({
+        event,
+        source:
+          request.body.source === 'qr' ? 'qr' : 'organic',
+        page:
+          typeof request.body.page === 'string'
+            ? request.body.page.slice(0, 120)
+            : '/',
+        orderId:
+          typeof request.body.orderId === 'string'
+            ? request.body.orderId.slice(0, 80)
+            : null,
+        valueKobo:
+          Number.isInteger(request.body.valueKobo)
+            ? request.body.valueKobo
+            : null,
+        occurredAt: new Date().toISOString(),
+      })
+      response.json({ recorded: true })
     })
 
     app.post('/api/feedback', (request, response) => {
@@ -533,6 +724,28 @@ function requireAdmin(request, response, next) {
   }
   next()
 }
+
+app.get('/api/analytics/report', requireAdmin, (_request, response) => {
+  const report = {
+    totalEvents: analyticsEvents.length,
+    organicLanding: analyticsEvents.filter(
+      (event) => event.event === 'organic_landing',
+    ).length,
+    menuViews: analyticsEvents.filter(
+      (event) => event.event === 'menu_view',
+    ).length,
+    addToCartEvents: analyticsEvents.filter(
+      (event) => event.event === 'add_to_cart',
+    ).length,
+    completedOrders: analyticsEvents.filter(
+      (event) => event.event === 'order_completed',
+    ).length,
+    attributedSalesKobo: analyticsEvents
+      .filter((event) => event.event === 'order_completed')
+      .reduce((sum, event) => sum + (event.valueKobo ?? 0), 0),
+  }
+  response.json({ report })
+})
 
 app.get('/api/qr/admin/codes', requireAdmin, (_request, response) => {
   response.json({ codes: qrManager.list() })
@@ -947,7 +1160,10 @@ app.use((request, response, next) => {
     request.accepts('html') &&
     !request.path.startsWith('/api/')
   ) {
-    response.sendFile(join(dist, 'index.html'))
+    response
+      .status(404)
+      .set('X-Robots-Tag', 'noindex,nofollow')
+      .send(seoManager.notFoundHtml())
     return
   }
   next()

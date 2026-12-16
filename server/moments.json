@@ -1,0 +1,44 @@
+[
+  {
+    "slug": "family-meal",
+    "title": "Family Meal",
+    "description": "Generous portions and combinations for everyone to share.",
+    "itemIds": [2, 5]
+  },
+  {
+    "slug": "quick-lunch",
+    "title": "Quick Lunch",
+    "description": "A balanced meal ready to keep your day moving.",
+    "itemIds": [4, 1]
+  },
+  {
+    "slug": "date-night",
+    "title": "Date Night",
+    "description": "A thoughtful pairing for a relaxed evening together.",
+    "itemIds": [1, 6]
+  },
+  {
+    "slug": "celebration",
+    "title": "Celebration",
+    "description": "Colourful trays and favourites for memorable occasions.",
+    "itemIds": [5, 2, 6]
+  },
+  {
+    "slug": "office-meal",
+    "title": "Office Meal",
+    "description": "Multiple individual meals for teams and scheduled pickup.",
+    "itemIds": [4, 1]
+  },
+  {
+    "slug": "comfort-meal",
+    "title": "Comfort Meal",
+    "description": "Familiar, warming food for a slower moment.",
+    "itemIds": [3, 6]
+  },
+  {
+    "slug": "send-someone-a-meal",
+    "title": "Send Someone a Meal",
+    "description": "A delicious way to send care, comfort and joy.",
+    "itemIds": [1, 3, 6]
+  }
+]
