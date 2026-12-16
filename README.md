@@ -27,6 +27,10 @@ This build includes:
   management with stable redirects, SVG/PNG downloads and print cards
 - Privacy-conscious QR analytics for raw scans, unique visitors, landing visits,
   menu views, add-to-cart events, completed orders and attributed sales
+- Consent-aware Discover & Return journey connecting organic search, public
+  food pages, ordering, packaging QR, rewards participation and recommendations
+- Explicit customer consent controls for relevant recommendations and rewards;
+  no unsolicited marketing messages are sent
 - Server-readable public SEO pages, unique metadata, canonical URLs,
   structured data, sitemap, robots.txt and private-route noindex directives
 - Validated order lifecycle for delivery and pickup, explicit failure,
@@ -94,6 +98,11 @@ Private accounts, checkout, tracking, administration and personal order pages
 are excluded from indexing. The public sitemap contains only indexable Haven
 pages. Use verified business details only; the website does not invent
 locations, contact details or operating hours.
+
+The Discover & Return experience uses campaign identifiers and privacy-conscious
+analytics to measure visits and purchases. QR scans are not presented as a
+search-ranking factor. Recommendations use only explicit preferences and
+require consent. Rewards participation is optional and can be removed.
 
 ## Run locally
 

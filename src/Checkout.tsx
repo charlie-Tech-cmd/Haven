@@ -46,6 +46,22 @@ type OrderResult = {
   }
 }
 
+function checkoutAttributionSource() {
+  if (new URLSearchParams(window.location.search).get('campaign')) {
+    return 'qr'
+  }
+  const referrer = document.referrer.toLowerCase()
+  if (
+    referrer.includes('google.') ||
+    referrer.includes('bing.') ||
+    referrer.includes('duckduckgo.') ||
+    referrer.includes('yahoo.')
+  ) {
+    return 'organic_search'
+  }
+  return 'direct'
+}
+
 function formatNaira(priceKobo: number) {
   return new Intl.NumberFormat('en-NG', {
     style: 'currency',
@@ -189,6 +205,9 @@ export function CheckoutPage({
           tableId: fulfillment === 'table' ? tableId : undefined,
         },
         discountCode,
+        attribution: {
+          source: checkoutAttributionSource(),
+        },
       }),
     })
       .then(async (response) => {

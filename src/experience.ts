@@ -55,6 +55,8 @@ export type CustomerProfile = {
   favoriteCombinations: string[]
   rewards: string[]
   eligibleOffers: string[]
+  recommendationConsent: boolean
+  rewardsConsent: boolean
 }
 
 export type CustomerOrder = {
@@ -295,6 +297,8 @@ export const defaultCustomerProfile: CustomerProfile = {
   favoriteCombinations: [],
   rewards: [],
   eligibleOffers: [],
+  recommendationConsent: false,
+  rewardsConsent: false,
 }
 
 export const menuKey = 'haven-published-menu'

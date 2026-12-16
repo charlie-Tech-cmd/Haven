@@ -18,6 +18,7 @@ import {
   parseCookies,
 } from './server/qr-module.js'
 import { createSeoModule } from './server/seo.js'
+import { createRetentionManager } from './server/retention.js'
 
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
@@ -62,6 +63,7 @@ const qrManager = createQrManager({
   frontendUrl,
   tableEnabled,
 })
+const retentionManager = createRetentionManager(catalog)
 const seoManager = createSeoModule({
   root,
   publicUrl,
@@ -132,6 +134,52 @@ app.post(
 )
 
 app.use(express.json({ limit: '100kb' }))
+
+app.post('/api/retention/consent', (request, response) => {
+  try {
+    const profile = retentionManager.saveConsent(request.body)
+    response.json({ profile })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Consent preferences could not be saved.',
+    })
+  }
+})
+
+app.get('/api/retention/recommendations', (request, response) => {
+  try {
+    const recommendations = retentionManager.recommendations(
+      String(request.query.profileId ?? ''),
+    )
+    response.json({ recommendations })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Recommendations could not be loaded.',
+    })
+  }
+})
+
+app.get('/api/retention/profile', (request, response) => {
+  try {
+    const profile = retentionManager.getProfile(
+      String(request.query.profileId ?? ''),
+    )
+    response.json({ profile })
+  } catch (error) {
+    response.status(400).json({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Retention profile could not be loaded.',
+    })
+  }
+})
 
 if (process.env.HAVEN_FORCE_HTTPS === 'true') {
   app.set('trust proxy', 1)
@@ -743,6 +791,25 @@ app.get('/api/analytics/report', requireAdmin, (_request, response) => {
     attributedSalesKobo: analyticsEvents
       .filter((event) => event.event === 'order_completed')
       .reduce((sum, event) => sum + (event.valueKobo ?? 0), 0),
+    sourceBreakdown: {
+      qr: analyticsEvents.filter(
+        (event) =>
+          event.event === 'order_completed' && event.source === 'qr',
+      ).length,
+      organicSearch: analyticsEvents.filter(
+        (event) =>
+          event.event === 'order_completed' &&
+          event.source === 'organic_search',
+      ).length,
+      direct: analyticsEvents.filter(
+        (event) =>
+          event.event === 'order_completed' && event.source === 'direct',
+      ).length,
+      unknown: analyticsEvents.filter(
+        (event) =>
+          event.event === 'order_completed' && event.source === 'unknown',
+      ).length,
+    },
   }
   response.json({ report })
 })
@@ -871,6 +938,13 @@ app.post('/api/checkout/order', async (request, response) => {
     const campaignRecord = campaignCode
       ? qrManager.getByCode(campaignCode)
       : null
+    const requestedSource =
+      request.body.attribution?.source === 'organic_search'
+        ? 'organic_search'
+        : request.body.attribution?.source === 'direct'
+          ? 'direct'
+          : 'unknown'
+    const attributionSource = campaignRecord ? 'qr' : requestedSource
     const reference = `HAV-${randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase()}`
     const order = {
       orderId,
@@ -899,6 +973,11 @@ app.post('/api/checkout/order', async (request, response) => {
             campaignId: campaignRecord.campaignId,
           }
         : null,
+      attribution: {
+        source: attributionSource,
+        campaignCode: campaignRecord?.code ?? null,
+        campaignId: campaignRecord?.campaignId ?? null,
+      },
       riderTrackingUrl: riderTrackingUrl
         ? riderTrackingUrl.includes('{orderId}')
           ? riderTrackingUrl.replace('{orderId}', orderId)
@@ -931,6 +1010,14 @@ app.post('/api/checkout/order', async (request, response) => {
         amountKobo: quote.totalKobo,
       })
     }
+    analyticsEvents.push({
+      event: 'order_completed',
+      source: attributionSource,
+      page: '/checkout',
+      orderId,
+      valueKobo: quote.totalKobo,
+      occurredAt: new Date().toISOString(),
+    })
     if (idempotencyKey) {
       idempotentOrders.set(idempotencyKey, {
         requestHash,

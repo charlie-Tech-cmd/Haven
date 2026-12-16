@@ -544,6 +544,28 @@ function Home({
         </div>
       </section>
 
+      <section className="discover-return-section">
+        <div>
+          <span className="section-kicker">Discover & Return</span>
+          <h2>A journey that starts with a meal.</h2>
+          <p>
+            Search for a meal, explore Haven, place an order and use the branded
+            packaging QR to reorder, give feedback or discover another moment.
+          </p>
+        </div>
+        <ol>
+          <li><span>01</span><strong>Discover</strong><small>Find Haven through a public meal page or search.</small></li>
+          <li><span>02</span><strong>Order</strong><small>Explore the menu and place a supported order.</small></li>
+          <li><span>03</span><strong>Scan</strong><small>Use a branded packaging QR for a useful next action.</small></li>
+          <li><span>04</span><strong>Return</strong><small>Reorder, share feedback or join rewards with consent.</small></li>
+        </ol>
+        <p className="journey-privacy">
+          Campaign attribution measures visits and purchases without claiming
+          that QR scans improve search rankings. Haven does not send unsolicited
+          marketing messages.
+        </p>
+      </section>
+
       <section className="brand-preview">
         <div>
           <span className="section-kicker">Our mission</span>
@@ -1429,6 +1451,16 @@ function AccountPage({
     favoriteMealIds: readStored(favoritesKey, customer.favoriteMealIds),
   }))
   const [notice, setNotice] = useState('')
+  const [retentionNotice, setRetentionNotice] = useState('')
+  const [retentionLoading, setRetentionLoading] = useState(false)
+  const [recommendedMeals, setRecommendedMeals] = useState<MenuItem[]>([])
+  const [retentionProfileId] = useState(() => {
+    const existing = readStored<string>('haven-retention-profile-id', '')
+    if (existing) return existing
+    const profileId = crypto.randomUUID()
+    writeStored('haven-retention-profile-id', profileId)
+    return profileId
+  })
   const [orderStatuses, setOrderStatuses] = useState<
     Record<string, { statusLabel: string; paymentStatus: string }>
   >({})
@@ -1481,6 +1513,87 @@ function AccountPage({
         ? current.favoriteMealIds.filter((itemId) => itemId !== id)
         : [...current.favoriteMealIds, id],
     }))
+  }
+
+  async function saveRetentionConsent() {
+    setRetentionLoading(true)
+    setRetentionNotice('')
+    try {
+      const response = await fetch('/api/retention/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profileId: retentionProfileId,
+          recommendationConsent: draft.recommendationConsent,
+          rewardsConsent: draft.rewardsConsent,
+          favoriteMealIds: draft.favoriteMealIds,
+          dietaryPreferences: draft.dietaryPreferences,
+          allergens: draft.allergens,
+          favoriteCombinations: draft.favoriteCombinations,
+        }),
+      })
+      const result = (await response.json()) as {
+        error?: string
+        profile?: {
+          recommendationConsent: boolean
+          rewardsConsent: boolean
+          rewards: Array<{ id: string; status: string }>
+        }
+      }
+      if (!response.ok || !result.profile) {
+        throw new Error(result.error ?? 'Consent preferences could not be saved.')
+      }
+      const nextDraft = {
+        ...draft,
+        recommendationConsent: result.profile.recommendationConsent,
+        rewardsConsent: result.profile.rewardsConsent,
+        rewards: result.profile.rewards.map((reward) => reward.id),
+      }
+      setDraft(nextDraft)
+      onSave(nextDraft)
+      writeStored(customerKey, nextDraft)
+
+      if (result.profile.recommendationConsent) {
+        const recommendationResponse = await fetch(
+          `/api/retention/recommendations?profileId=${encodeURIComponent(
+            retentionProfileId,
+          )}`,
+        )
+        const recommendationResult = (await recommendationResponse.json()) as {
+          error?: string
+          recommendations?: {
+            consentRequired: boolean
+            meals: number[]
+          }
+        }
+        if (!recommendationResponse.ok || !recommendationResult.recommendations) {
+          throw new Error(
+            recommendationResult.error ??
+              'Recommendations could not be loaded.',
+          )
+        }
+        setRecommendedMeals(
+          menuItems.filter((item) =>
+            recommendationResult.recommendations?.meals.includes(item.id),
+          ),
+        )
+      } else {
+        setRecommendedMeals([])
+      }
+      setRetentionNotice(
+        result.profile.rewardsConsent
+          ? 'Preferences and rewards participation saved.'
+          : 'Preferences saved. No marketing messages will be sent.',
+      )
+    } catch (requestError: unknown) {
+      setRetentionNotice(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Consent preferences could not be saved.',
+      )
+    } finally {
+      setRetentionLoading(false)
+    }
   }
 
   return (
@@ -1605,6 +1718,47 @@ function AccountPage({
               placeholder="e.g. Jollof + plantain"
             />
           </label>
+          <div className="consent-panel">
+            <h2>Optional Haven personalization</h2>
+            <p>
+              Haven uses only explicit preferences for relevant recommendations.
+              You can change or remove these choices at any time.
+            </p>
+            <label className="toggle-row">
+              <input
+                type="checkbox"
+                checked={draft.recommendationConsent}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    recommendationConsent: event.target.checked,
+                  }))
+                }
+              />
+              Show relevant Haven recommendations and offers
+            </label>
+            <label className="toggle-row">
+              <input
+                type="checkbox"
+                checked={draft.rewardsConsent}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    rewardsConsent: event.target.checked,
+                  }))
+                }
+              />
+              Join Haven rewards participation
+            </label>
+            <button
+              type="button"
+              onClick={() => void saveRetentionConsent()}
+              disabled={retentionLoading}
+            >
+              {retentionLoading ? 'Saving…' : 'Save consent choices'}
+            </button>
+            {retentionNotice && <p role="status">{retentionNotice}</p>}
+          </div>
           <button
             className="primary-button"
             type="button"
@@ -1676,6 +1830,22 @@ function AccountPage({
             <p>No eligible offers are currently recorded.</p>
           ) : (
             draft.eligibleOffers.map((offer) => <p key={offer}>{offer}</p>)
+          )}
+          {draft.recommendationConsent && (
+            <>
+              <h2>Recommended for You</h2>
+              {recommendedMeals.length === 0 ? (
+                <p>
+                  No recommendation is available from your explicit preferences.
+                </p>
+              ) : (
+                recommendedMeals.map((item) => (
+                  <Link to={`/menu/${item.slug}`} key={item.id}>
+                    {item.name}
+                  </Link>
+                ))
+              )}
+            </>
           )}
         </div>
       </section>
@@ -3259,10 +3429,6 @@ function AppShell() {
                   }
                   setCustomer(nextCustomer)
                   writeStored(customerKey, nextCustomer)
-                  trackAnalyticsEvent('order_completed', {
-                    orderId: order.orderId,
-                    valueKobo: order.quote.totalKobo,
-                  })
                 }}
               />
             }
