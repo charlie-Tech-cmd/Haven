@@ -76,13 +76,20 @@ function normalizedPhone(value: string) {
   return digits
 }
 
-function socialLinkLabel(platform: string, url: string) {
+function socialLinkText(platform: string, url: string) {
   const handle = new URL(url).pathname.split('/').filter(Boolean)[0] ?? platform
-  if (platform === 'instagram') return `@${handle}`
-  return handle
+  const name = platform === 'instagram'
+    ? `@${handle}`
+    : handle
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/[-_]+/g, ' ')
     .replace(/\b\w/g, (character) => character.toUpperCase())
+  const platformName = platform === 'instagram'
+    ? 'Instagram'
+    : platform === 'facebook'
+      ? 'Facebook'
+      : platform
+  return `${platformName}: ${name} — ${url}`
 }
 
 const faqItems = [
@@ -451,7 +458,7 @@ function Footer({ settings }: { settings: AdminSettings }) {
           .filter(([, url]) => Boolean(url))
           .map(([platform, url]) => (
             <a key={platform} href={url} target="_blank" rel="noreferrer">
-              {socialLinkLabel(platform, url)}
+              {socialLinkText(platform, url)}
             </a>
           ))}
         {!contact.email &&
@@ -1299,7 +1306,7 @@ function ContactPage({
             <nav className="contact-social-links" aria-label="Haven social media">
               {socialLinks.map(([platform, url]) => (
                 <a key={platform} href={url} target="_blank" rel="noreferrer">
-                  {socialLinkLabel(platform, url)}
+                  {socialLinkText(platform, url)}
                 </a>
               ))}
             </nav>

@@ -98,7 +98,7 @@ test('SEO pages expose published policies and verified contact links', () => {
   assert.match(contact, /https:\/\/wa\.me\/2348012345678/)
   assert.match(contact, /WhatsApp: \+2348012345678/)
   assert.match(contact, /https:\/\/instagram\.com\/haven/)
-  assert.match(contact, /@haven/)
+  assert.match(contact, /Instagram: @haven — https:\/\/instagram\.com\/haven/)
 })
 
 test('SEO module creates sitemap, robots and private noindex output', () => {

@@ -21,13 +21,20 @@ function normalizedPhone(value) {
     : digits
 }
 
-function socialLinkLabel(platform, url) {
+function socialLinkText(platform, url) {
   const handle = new URL(url).pathname.split('/').filter(Boolean)[0] ?? platform
-  if (platform === 'instagram') return `@${handle}`
-  return handle
+  const name = platform === 'instagram'
+    ? `@${handle}`
+    : handle
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/[-_]+/g, ' ')
     .replace(/\b\w/g, (character) => character.toUpperCase())
+  const platformName = platform === 'instagram'
+    ? 'Instagram'
+    : platform === 'facebook'
+      ? 'Facebook'
+      : platform
+  return `${platformName}: ${name} — ${url}`
 }
 
 function slugify(value) {
@@ -399,7 +406,7 @@ function renderPublicContent(origin, path, page, catalog, moments, site) {
       .filter(([, url]) => url)
       .map(
         ([platform, url]) =>
-          `<a href="${escapeAttribute(url)}" rel="noreferrer">${escapeHtml(socialLinkLabel(platform, url))}</a>`,
+          `<a href="${escapeAttribute(url)}" rel="noreferrer">${escapeHtml(socialLinkText(platform, url))}</a>`,
       )
     body = fields.length
       ? `<dl>${fields.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${value.startsWith('<a ') ? value : escapeHtml(value)}</dd>`).join('')}</dl>`
