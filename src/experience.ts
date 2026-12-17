@@ -74,8 +74,7 @@ export const defaultMenuItems: MenuItem[] = [
     category: 'Rice',
     priceKobo: 480000,
     available: true,
-    image:
-      'https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=1000&q=85',
+    image: '/menu-smoky-party-jollof.jpg',
     featured: true,
     portion: 'Single portion',
     ingredients: ['Long-grain rice', 'Tomato', 'Pepper', 'Onion', 'Herbs'],
@@ -101,8 +100,7 @@ export const defaultMenuItems: MenuItem[] = [
     category: 'Rice',
     priceKobo: 1250000,
     available: true,
-    image:
-      'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=1000&q=85',
+    image: '/menu-sunday-rice-table.jpg',
     featured: true,
     portion: 'Family portion',
     ingredients: ['Rice', 'Chicken', 'Plantain', 'Vegetables', 'Salad'],
@@ -128,8 +126,7 @@ export const defaultMenuItems: MenuItem[] = [
     category: 'Soups',
     priceKobo: 620000,
     available: true,
-    image:
-      'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=1000&q=85',
+    image: '/menu-egusi-pounded-yam.jpg',
     featured: true,
     portion: 'Single portion',
     ingredients: ['Egusi', 'Pounded yam', 'Meat', 'Spinach', 'Seasoning'],
@@ -154,8 +151,7 @@ export const defaultMenuItems: MenuItem[] = [
     category: 'Popular',
     priceKobo: 540000,
     available: true,
-    image:
-      'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=1000&q=85',
+    image: '/menu-office-lunch-box.jpg',
     portion: 'Single portion',
     ingredients: ['Rice', 'Grilled protein', 'Vegetables'],
     allergens: [],
@@ -179,8 +175,7 @@ export const defaultMenuItems: MenuItem[] = [
     category: 'Small chops',
     priceKobo: 850000,
     available: true,
-    image:
-      'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=1000&q=85',
+    image: '/menu-celebration-small-chops.jpg',
     portion: 'Celebration tray',
     ingredients: ['Flour', 'Vegetables', 'Chicken', 'Spices'],
     allergens: ['Gluten'],
@@ -204,8 +199,7 @@ export const defaultMenuItems: MenuItem[] = [
     category: 'Desserts',
     priceKobo: 390000,
     available: true,
-    image:
-      'https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=1000&q=85',
+    image: '/menu-chocolate-celebration-slice.jpg',
     portion: 'Single slice',
     ingredients: ['Chocolate', 'Flour', 'Egg', 'Butter', 'Cream'],
     allergens: ['Gluten', 'Egg', 'Milk'],
