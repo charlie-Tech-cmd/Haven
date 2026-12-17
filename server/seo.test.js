@@ -95,9 +95,10 @@ test('SEO pages expose published policies and verified contact links', () => {
   const contact = seo.render('/contact')
   assert.match(terms, /Contact Haven to request cancellation\./)
   assert.match(contact, /mailto:hello@haven\.example/)
-  assert.match(contact, /tel:\+2348012345678/)
   assert.match(contact, /https:\/\/wa\.me\/2348012345678/)
+  assert.match(contact, /WhatsApp: \+2348012345678/)
   assert.match(contact, /https:\/\/instagram\.com\/haven/)
+  assert.match(contact, /@haven/)
 })
 
 test('SEO module creates sitemap, robots and private noindex output', () => {

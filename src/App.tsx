@@ -68,6 +68,23 @@ declare global {
 
 const currentYear = new Date().getFullYear()
 
+function normalizedPhone(value: string) {
+  const digits = value.replace(/\D/g, '')
+  if (digits.startsWith('0') && digits.length === 11) {
+    return `234${digits.slice(1)}`
+  }
+  return digits
+}
+
+function socialLinkLabel(platform: string, url: string) {
+  const handle = new URL(url).pathname.split('/').filter(Boolean)[0] ?? platform
+  if (platform === 'instagram') return `@${handle}`
+  return handle
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
 const faqItems = [
   {
     question: 'How do I place an order?',
@@ -391,6 +408,13 @@ function Header({
 function Footer({ settings }: { settings: AdminSettings }) {
   const contact = settings.contact
   const whatsappNumber = contact.whatsapp.replace(/\D/g, '')
+  const whatsappDisplayNumber =
+    normalizedPhone(contact.phone) === normalizedPhone(whatsappNumber)
+      ? contact.phone
+      : contact.whatsapp
+  const showTelephone =
+    Boolean(contact.phone) &&
+    (!whatsappNumber || normalizedPhone(contact.phone) !== normalizedPhone(whatsappNumber))
   return (
     <footer>
       <div>
@@ -413,21 +437,21 @@ function Footer({ settings }: { settings: AdminSettings }) {
         <strong>Haven Kitchen Concept</strong>
         {contact.serviceArea && <span>{contact.serviceArea}</span>}
         {contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
-        {contact.phone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
+        {showTelephone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
         {whatsappNumber.length >= 7 && (
           <a
             href={`https://wa.me/${whatsappNumber}`}
             target="_blank"
             rel="noreferrer"
           >
-            WhatsApp Haven
+            WhatsApp: {whatsappDisplayNumber}
           </a>
         )}
         {Object.entries(settings.socialLinks)
           .filter(([, url]) => Boolean(url))
           .map(([platform, url]) => (
             <a key={platform} href={url} target="_blank" rel="noreferrer">
-              {platform}
+              {socialLinkLabel(platform, url)}
             </a>
           ))}
         {!contact.email &&
@@ -1209,6 +1233,13 @@ function ContactPage({
 }) {
   const contact = settings.contact
   const whatsappNumber = contact.whatsapp.replace(/\D/g, '')
+  const whatsappDisplayNumber =
+    normalizedPhone(contact.phone) === normalizedPhone(whatsappNumber)
+      ? contact.phone
+      : contact.whatsapp
+  const showTelephone =
+    Boolean(contact.phone) &&
+    (!whatsappNumber || normalizedPhone(contact.phone) !== normalizedPhone(whatsappNumber))
   const socialLinks = Object.entries(settings.socialLinks).filter(
     ([, url]) => Boolean(url),
   )
@@ -1235,7 +1266,7 @@ function ContactPage({
                 <dd><a href={`mailto:${contact.email}`}>{contact.email}</a></dd>
               </>
             )}
-            {contact.phone && (
+            {showTelephone && (
               <>
                 <dt>Telephone</dt>
                 <dd><a href={`tel:${contact.phone}`}>{contact.phone}</a></dd>
@@ -1261,14 +1292,14 @@ function ContactPage({
               target="_blank"
               rel="noreferrer"
             >
-              Message Haven on WhatsApp
+              WhatsApp: {whatsappDisplayNumber}
             </a>
           )}
           {socialLinks.length > 0 && (
             <nav className="contact-social-links" aria-label="Haven social media">
               {socialLinks.map(([platform, url]) => (
                 <a key={platform} href={url} target="_blank" rel="noreferrer">
-                  {platform}
+                  {socialLinkLabel(platform, url)}
                 </a>
               ))}
             </nav>

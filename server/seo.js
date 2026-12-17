@@ -14,6 +14,22 @@ function escapeAttribute(value) {
   return escapeHtml(value)
 }
 
+function normalizedPhone(value) {
+  const digits = value.replace(/\D/g, '')
+  return digits.startsWith('0') && digits.length === 11
+    ? `234${digits.slice(1)}`
+    : digits
+}
+
+function socialLinkLabel(platform, url) {
+  const handle = new URL(url).pathname.split('/').filter(Boolean)[0] ?? platform
+  if (platform === 'instagram') return `@${handle}`
+  return handle
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
 function slugify(value) {
   return value
     .toLowerCase()
@@ -353,10 +369,19 @@ function renderPublicContent(origin, path, page, catalog, moments, site) {
       .join('')
   } else if (path === '/contact') {
     const contact = site.settings?.contact ?? {}
+    const whatsappNumber = (contact.whatsapp ?? '').replace(/\D/g, '')
+    const whatsappDisplayNumber =
+      normalizedPhone(contact.phone ?? '') === normalizedPhone(whatsappNumber)
+        ? contact.phone
+        : contact.whatsapp
+    const showTelephone =
+      contact.phone &&
+      (!whatsappNumber ||
+        normalizedPhone(contact.phone) !== normalizedPhone(whatsappNumber))
     const fields = [
       [
         'Telephone',
-        contact.phone
+        showTelephone
           ? `<a href="tel:${escapeAttribute(contact.phone)}">${escapeHtml(contact.phone)}</a>`
           : '',
       ],
@@ -370,18 +395,17 @@ function renderPublicContent(origin, path, page, catalog, moments, site) {
       ['Service area', contact.serviceArea],
       ['Opening hours', contact.hours],
     ].filter(([, value]) => value)
-    const whatsappNumber = (contact.whatsapp ?? '').replace(/\D/g, '')
     const socialLinks = Object.entries(site.settings?.socialLinks ?? {})
       .filter(([, url]) => url)
       .map(
         ([platform, url]) =>
-          `<a href="${escapeAttribute(url)}" rel="noreferrer">${escapeHtml(platform)}</a>`,
+          `<a href="${escapeAttribute(url)}" rel="noreferrer">${escapeHtml(socialLinkLabel(platform, url))}</a>`,
       )
     body = fields.length
       ? `<dl>${fields.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${value.startsWith('<a ') ? value : escapeHtml(value)}</dd>`).join('')}</dl>`
       : '<p>Verified business contact details have not yet been published.</p>'
     if (whatsappNumber.length >= 7) {
-      body += `<p><a href="https://wa.me/${escapeAttribute(whatsappNumber)}">Message Haven on WhatsApp</a></p>`
+      body += `<p><a href="https://wa.me/${escapeAttribute(whatsappNumber)}">WhatsApp: ${escapeHtml(whatsappDisplayNumber)}</a></p>`
     }
     if (socialLinks.length > 0) {
       body += `<nav aria-label="Haven social media">${socialLinks.join(' · ')}</nav>`
