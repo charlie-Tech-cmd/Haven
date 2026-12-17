@@ -102,7 +102,7 @@ const momentImageDetails: Record<
   },
   'quick-lunch': {
     src: '/quick-lunch.jpg',
-    alt: 'A professional enjoying a freshly prepared lunch during a work break',
+    alt: 'A freshly prepared Nigerian quick lunch with rice, grilled fish and vegetables',
   },
   'date-night': {
     src: '/date-night.jpg',
@@ -122,7 +122,7 @@ const momentImageDetails: Record<
   },
   'send-someone-a-meal': {
     src: '/send-someone-a-meal.jpg',
-    alt: 'A customer receiving a meal delivery with Haven-branded packaging',
+    alt: 'A Nigerian man carrying a meal delivery with Haven-branded packaging',
   },
 }
 
