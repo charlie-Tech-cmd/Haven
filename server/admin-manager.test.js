@@ -84,6 +84,54 @@ test('staff tokens are scoped, stored as hashes and revocable', (t) => {
   assert.equal(manager.authorize(created.token, 'kitchen').authorized, false)
 })
 
+test('existing blank contact settings inherit newly supplied defaults', (t) => {
+  const { manager, filePath, staffFilePath, initialState } = createManager(t)
+  const current = manager.getSite()
+  manager.updateSite({
+    site: current.site,
+    menuItems: current.menuItems,
+    moments: current.moments,
+  })
+
+  const withContactDefaults = createAdminManager({
+    filePath,
+    staffFilePath,
+    adminToken: 'owner-secret',
+    initialState: {
+      ...initialState,
+      site: {
+        ...initialState.site,
+        settings: {
+          ...initialState.site.settings,
+          contact: {
+            ...initialState.site.settings.contact,
+            email: 'havenkitchenhub@gmail.com',
+            phone: '07075345206',
+            whatsapp: '+2347075345206',
+          },
+          socialLinks: {
+            instagram: 'https://www.instagram.com/havenkitchenhubng',
+            facebook: 'https://www.facebook.com/HavenKitchenHub',
+          },
+        },
+      },
+    },
+  })
+
+  assert.deepEqual(withContactDefaults.getSite().site.settings.contact, {
+    email: 'havenkitchenhub@gmail.com',
+    phone: '07075345206',
+    address: '',
+    hours: '',
+    serviceArea: '',
+    whatsapp: '+2347075345206',
+  })
+  assert.deepEqual(withContactDefaults.getSite().site.settings.socialLinks, {
+    instagram: 'https://www.instagram.com/havenkitchenhubng',
+    facebook: 'https://www.facebook.com/HavenKitchenHub',
+  })
+})
+
 test('inventory adjustments are audited and affect menu availability', (t) => {
   const { manager } = createManager(t)
   const ingredient = manager.saveIngredient({

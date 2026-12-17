@@ -327,6 +327,26 @@ function hashToken(token) {
   return createHash('sha256').update(token).digest('hex')
 }
 
+function mergeContactDefaults(state, initialState) {
+  const settings = state?.site?.settings
+  const defaultSettings = initialState?.site?.settings
+  if (!isRecord(settings) || !isRecord(defaultSettings)) return false
+
+  let changed = false
+  for (const key of ['contact', 'socialLinks']) {
+    const current = settings[key]
+    const defaults = defaultSettings[key]
+    if (!isRecord(current) || !isRecord(defaults)) continue
+    for (const [field, value] of Object.entries(defaults)) {
+      if (!current[field] && value) {
+        current[field] = value
+        changed = true
+      }
+    }
+  }
+  return changed
+}
+
 export function createAdminManager({
   filePath,
   staffFilePath,
@@ -343,6 +363,9 @@ export function createAdminManager({
     analyticsEvents: [],
     auditLog: [],
   })
+  if (mergeContactDefaults(state, initialState)) {
+    saveJson(filePath, state)
+  }
   let staff = loadJson(staffFilePath, [])
 
   function persistState() {
