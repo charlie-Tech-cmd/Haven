@@ -92,6 +92,16 @@ function socialLinkText(platform: string, url: string) {
   return `${platformName}: ${name} — ${url}`
 }
 
+const momentImageItemIds: Record<string, number> = {
+  'family-meal': 2,
+  'quick-lunch': 4,
+  'date-night': 6,
+  celebration: 5,
+  'office-meal': 4,
+  'comfort-meal': 3,
+  'send-someone-a-meal': 2,
+}
+
 const faqItems = [
   {
     question: 'How do I place an order?',
@@ -1207,22 +1217,38 @@ function MomentsPage({
           const curated = menuItems.filter((item) =>
             moment.itemIds.includes(item.id),
           )
+          const imageItem =
+            menuItems.find(
+              (item) => item.id === momentImageItemIds[moment.id],
+            ) ?? curated[0]
           return (
-            <article key={moment.id}>
-              <span>0{index + 1}</span>
-              <h2>{moment.title}</h2>
-              <p>{moment.description}</p>
-              <div className="moment-meals">
-                {curated.map((item) => (
-                  <Link to={`/menu/${item.slug}`} key={item.id}>
-                    {item.name} · {formatNaira(item.priceKobo)}
-                  </Link>
-                ))}
-              </div>
-              {moment.scheduledService && (
-                <small>Scheduled pickup or delivery can be requested where available.</small>
+            <article className="moment-card" key={moment.id}>
+              {imageItem && (
+                <div className="moment-card-image">
+                  <img
+                    src={imageItem.image}
+                    alt={`${moment.title}: ${imageItem.name}`}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span>0{index + 1}</span>
+                </div>
               )}
-              <Link to={`/moments/${moment.id}`}>Explore this Moment →</Link>
+              <div className="moment-card-content">
+                <h2>{moment.title}</h2>
+                <p>{moment.description}</p>
+                <div className="moment-meals">
+                  {curated.map((item) => (
+                    <Link to={`/menu/${item.slug}`} key={item.id}>
+                      {item.name} · {formatNaira(item.priceKobo)}
+                    </Link>
+                  ))}
+                </div>
+                {moment.scheduledService && (
+                  <small>Scheduled pickup or delivery can be requested where available.</small>
+                )}
+                <Link to={`/moments/${moment.id}`}>Explore this Moment →</Link>
+              </div>
             </article>
           )
         })}

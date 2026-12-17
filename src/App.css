@@ -1036,27 +1036,65 @@
   gap: 16px;
 }
 
-.moments-page-grid article {
-  min-height: 270px;
-  padding: 32px;
+.moments-page-grid article.moment-card {
+  min-height: 520px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   background: #18332c;
   color: #fff;
   text-decoration: none;
+  overflow: hidden;
 }
 
-.moments-page-grid article:nth-child(even) {
+.moments-page-grid article.moment-card:nth-child(even) {
   background: #c85835;
 }
 
-.moments-page-grid span {
-  color: #f5bd63;
-  font-family: Georgia, serif;
+.moment-card-image {
+  position: relative;
+  height: 235px;
+  overflow: hidden;
 }
 
-.moments-page-grid h2 {
-  margin-top: auto;
+.moment-card-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(12, 28, 24, 0.55), transparent 65%);
+  pointer-events: none;
+}
+
+.moment-card-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 300ms ease;
+}
+
+.moment-card:hover .moment-card-image img {
+  transform: scale(1.025);
+}
+
+.moment-card-image span {
+  position: absolute;
+  z-index: 1;
+  left: 24px;
+  bottom: 18px;
+  color: #f5bd63;
+  font-family: Georgia, serif;
+  font-size: 18px;
+}
+
+.moment-card-content {
+  min-height: 285px;
+  padding: 28px 32px 32px;
+  display: flex;
+  flex-direction: column;
+}
+
+.moment-card-content h2 {
+  margin: 0;
   font-family: Georgia, serif;
   font-size: 31px;
   font-weight: 500;
@@ -1070,27 +1108,27 @@
 }
 
 .moment-meals a,
-.moments-page-grid article > a {
+.moment-card-content > a {
   color: #fff;
   font-size: 11px;
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
-.moments-page-grid article > small {
+.moment-card-content > small {
   color: #d1ddd8;
   font-size: 10px;
   line-height: 1.5;
 }
 
-.moments-page-grid p {
+.moment-card-content p {
   max-width: 400px;
   color: #d1ddd8;
   font-size: 13px;
   line-height: 1.6;
 }
 
-.moments-page-grid strong {
+.moment-card-content strong {
   margin-top: 10px;
   font-size: 11px;
 }
