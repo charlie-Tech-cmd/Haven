@@ -168,9 +168,81 @@ npm run dev
 The development command starts Vite and the checkout API. The API is available
 through `/api`; `npm start` starts the production server.
 
+## Incremental Next.js and Django migration
+
+The existing Vite/Express application remains the production entry point while
+features are migrated and verified. The new stack lives alongside it:
+
+- `apps/web`: Next.js App Router, React and TypeScript.
+- `apps/api`: Django and Django REST Framework, with PostgreSQL for production
+  and SQLite for local development and tests.
+- `apps/api/apps`: separate Django modules for accounts, menu, checkout, orders,
+  payments, QR campaigns, SEO/brand content, Haven Moments, rewards,
+  promotions, notifications, inventory, analytics, restaurant administration
+  and staff.
+
+The first migrated vertical slice is the public Django menu API and the
+server-priced checkout quote. The quote recalculates menu and extra prices,
+and delivery quotes require delivery to be enabled with an active zone. Other
+domain apps provide the migration foundation; they are not yet a replacement
+for their existing Express implementations.
+
+On Windows, create the Python environment, install the API requirements and
+apply migrations:
+
+```powershell
+py -3.14 -m venv apps\api\.venv
+.\apps\api\.venv\Scripts\python -m pip install -r apps\api\requirements.txt
+.\apps\api\.venv\Scripts\python apps\api\manage.py migrate
+```
+
+In the same terminal, activate the environment and start Django:
+
+```powershell
+.\apps\api\.venv\Scripts\Activate.ps1
+npm run api:dev
+```
+
+In another terminal, install and start the separate Next.js app:
+
+```powershell
+npm --prefix apps\web install
+Copy-Item apps\web\.env.example apps\web\.env.local
+npm run web:dev
+```
+
+Next reads `DJANGO_API_URL` at runtime (default `http://127.0.0.1:8000`).
+The app's brand assets are copied from the existing root `public` directory
+before development, build and start, so both frontends use the same source
+assets. To import the existing menu into the Django database, run:
+
+```powershell
+.\apps\api\.venv\Scripts\python apps\api\manage.py import_legacy_catalog server\catalog.json
+```
+
+The import does not overwrite existing Django menu records unless
+`--update` is supplied. Continue using the existing Vite/Express commands
+(`npm run dev`, `npm run build`, `npm test`) independently.
+
+Production Django uses `config.settings.production` and requires
+`DJANGO_SECRET_KEY` (at least 50 characters), `DJANGO_DEBUG=false`, a
+PostgreSQL `DATABASE_URL`, and `DJANGO_ALLOWED_HOSTS`. Configure HTTPS/CSRF
+trusted origins and the Next server's `DJANGO_API_URL` for the deployment.
+Run database migrations as a deployment step, then serve
+`config.wsgi:application` with Gunicorn; do not use Django's development server
+in production.
+Set `DJANGO_FILE_STORAGE_BACKEND` and install
+`apps/api/requirements/object-storage.txt` when using S3-compatible media
+storage. Redis caching and Celery workers are optional; install
+`apps/api/requirements/async.txt` and configure their environment variables
+only when asynchronous work or shared caching is needed.
+
 ## Validate
 
 ```bash
 npm run lint
 npm run build
+npm test
+npm run web:build
+npm run api:test
 ```

@@ -10,6 +10,16 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.next
+apps/web/.next/
+apps/web/public/
+apps/api/.venv/
+apps/api/db.sqlite3
+apps/api/**/__pycache__/
+apps/api/**/migrations/__pycache__/
+apps/api/.pytest_cache/
+apps/api/media/
+apps/api/staticfiles/
 *.local
 server/data/
 .env
