@@ -105,6 +105,39 @@ a different private data directory. This file-backed store is intended for a
 single server instance; production multi-instance deployments should use a
 shared transactional database and secure backups.
 
+## Deployment and recovery
+
+The current customer application is the Vite/Express app. Build its frontend
+and start the Express server with:
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+The server listens on port `3001` by default; set `PORT` for the deployment
+platform. Keep credentials in the platform's secret store or a private
+environment file, never in source control. Configure the public HTTPS origin,
+payment callback and frontend URLs for the deployed domain. If running behind a
+reverse proxy, set `HAVEN_TRUST_PROXY_HOPS` only to the exact number of trusted
+proxy hops and terminate TLS at the proxy.
+
+The Django deployment path and migration commands are documented below. Neither
+deployment path currently provides a configured backup schedule or recovery
+service. Before production, establish encrypted, access-restricted backups for
+the PostgreSQL database, the private `HAVEN_DATA_DIR` files and any configured
+object storage. Keep backups off the application host, define retention and
+recovery targets, and regularly test restoration in an isolated environment.
+Never include `.env` files or live credentials in data backups.
+
+The current Express order records, payment/idempotency state, QR codes and QR
+analytics are held in process memory; they cannot be recovered from a
+`HAVEN_DATA_DIR` or database backup and are lost when the server restarts.
+Move these records to durable transactional storage before using the current
+app for real orders or printing persistent QR campaigns. The file-backed data
+under `HAVEN_DATA_DIR` also needs its own backup and restore plan.
+
 ## Security and privacy controls
 
 The Express API applies per-IP limits to `/api` (120 requests/minute), checkout
