@@ -22,6 +22,7 @@ apps/api/media/
 apps/api/staticfiles/
 *.local
 server/data/
+server/media/
 .env
 .env.*
 !.env.example

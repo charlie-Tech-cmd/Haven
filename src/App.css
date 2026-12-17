@@ -306,7 +306,7 @@
   overflow: hidden;
 }
 
-.meal-card img {
+.meal-card :is(img, video) {
   width: 100%;
   height: 235px;
   object-fit: cover;
@@ -659,7 +659,7 @@
   text-decoration: none;
 }
 
-.favorite-row img {
+.favorite-row :is(img, video) {
   width: 95px;
   height: 95px;
   object-fit: cover;
@@ -821,7 +821,7 @@
   align-items: center;
 }
 
-.detail-section img {
+.detail-section :is(img, video) {
   width: 100%;
   height: 540px;
   object-fit: cover;
@@ -1914,7 +1914,7 @@ footer {
   border-bottom: 1px solid #e2e7e3;
 }
 
-.cart-item img {
+.cart-item :is(img, video) {
   width: 74px;
   height: 74px;
   object-fit: cover;

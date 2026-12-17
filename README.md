@@ -116,6 +116,20 @@ npm run build
 npm start
 ```
 
+The owner dashboard can upload menu images and videos through the authenticated
+`/api/admin/media` endpoint. The default storage backend writes validated media
+to `server/media` and serves it from `/media`. Set `HAVEN_MEDIA_DIR` to use a
+private persistent volume. Image and video limits are controlled by
+`HAVEN_MEDIA_IMAGE_MAX_BYTES` and `HAVEN_MEDIA_VIDEO_MAX_BYTES`.
+
+For hosted, multi-instance deployments, set
+`HAVEN_MEDIA_STORAGE_BACKEND=s3` and configure `HAVEN_S3_BUCKET`,
+`HAVEN_S3_REGION`, `HAVEN_S3_PUBLIC_BASE_URL`, and the optional endpoint,
+credential and path-style variables documented in `.env.example`. The upload
+endpoint validates file signatures and MIME types before storing media.
+Local disk storage is suitable for a single server instance only; use durable
+S3-compatible object storage for production scaling and backups.
+
 The server listens on port `3001` by default; set `PORT` for the deployment
 platform. Keep credentials in the platform's secret store or a private
 environment file, never in source control. Configure the public HTTPS origin,

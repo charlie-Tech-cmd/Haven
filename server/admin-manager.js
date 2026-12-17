@@ -112,6 +112,15 @@ function validMenu(items) {
       category: text(item.category, 'Menu category', 80),
       portion: text(item.portion ?? '', 'Menu portion', 100, true),
       image: text(item.image ?? '', 'Menu image URL', 5000, true),
+      popularity:
+        Number.isSafeInteger(item.popularity) && item.popularity >= 0
+          ? item.popularity
+          : 0,
+      suggestedItemIds: Array.isArray(item.suggestedItemIds)
+        ? [...new Set(item.suggestedItemIds)].filter(
+            (id) => Number.isSafeInteger(id) && id > 0,
+          )
+        : [],
       ingredients: validStringList(item.ingredients, 'Ingredients'),
       allergens: validStringList(item.allergens, 'Allergens'),
       dietary: validStringList(item.dietary, 'Dietary information'),
@@ -363,6 +372,16 @@ export function createAdminManager({
     analyticsEvents: [],
     auditLog: [],
   })
+  const normalizedMenuItems = validMenu(state.menuItems)
+  if (JSON.stringify(normalizedMenuItems) !== JSON.stringify(state.menuItems)) {
+    state = { ...state, menuItems: normalizedMenuItems }
+    saveJson(filePath, state)
+  }
+  const normalizedSite = validSite(state.site, reservationsEnabled)
+  if (JSON.stringify(normalizedSite) !== JSON.stringify(state.site)) {
+    state = { ...state, site: normalizedSite }
+    saveJson(filePath, state)
+  }
   if (mergeContactDefaults(state, initialState)) {
     saveJson(filePath, state)
   }

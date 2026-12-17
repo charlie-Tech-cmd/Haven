@@ -157,6 +157,34 @@ function formatNaira(priceKobo: number) {
   }).format(priceKobo / 100)
 }
 
+function isVideoMedia(source: string) {
+  return /\.(mp4|webm|mov|m4v)(?:[?#]|$)/i.test(source)
+}
+
+function MenuMedia({
+  source,
+  alt,
+  controls = false,
+}: {
+  source: string
+  alt: string
+  controls?: boolean
+}) {
+  if (isVideoMedia(source)) {
+    return (
+      <video
+        src={source}
+        aria-label={alt}
+        muted
+        playsInline
+        preload="metadata"
+        controls={controls}
+      />
+    )
+  }
+  return <img src={source} alt={alt} />
+}
+
 function slugify(value: string) {
   return value
     .toLowerCase()
@@ -589,7 +617,7 @@ function Home({
           {featured.map((item) => (
             <article className="meal-card" key={item.id}>
               <Link to={`/menu/${item.slug}`}>
-                <img src={item.image} alt={item.name} />
+                <MenuMedia source={item.image} alt={item.name} controls />
               </Link>
               <div>
                 <span className="availability">{item.available ? 'Available' : 'Unavailable'}</span>
@@ -755,7 +783,7 @@ function Home({
         <div className="favorite-row">
           {menuItems.slice(0, 3).map((item) => (
             <Link to={`/menu/${item.slug}`} key={item.id}>
-              <img src={item.image} alt="" />
+              <MenuMedia source={item.image} alt="" />
               <span>
                 <strong>{item.name}</strong>
                 <small>{formatNaira(item.priceKobo)}</small>
@@ -933,7 +961,7 @@ function MenuPage({
           {visible.map((item) => (
             <article className="meal-card" key={item.id}>
               <Link to={`/menu/${item.slug}`}>
-                <img src={item.image} alt={item.name} />
+                <MenuMedia source={item.image} alt={item.name} controls />
               </Link>
               <div>
                 <span className="availability">{item.available ? 'Available' : 'Unavailable'}</span>
@@ -1008,7 +1036,7 @@ function FoodDetail({
     <>
       <section className="detail-section">
         <div>
-          <img src={item.image} alt={item.name} />
+          <MenuMedia source={item.image} alt={item.name} controls />
         </div>
         <div>
           <span className="section-kicker">{item.category}</span>
@@ -1220,7 +1248,7 @@ function MomentsPage({
         <section className="moments-page-grid">
           {curated.map((item) => (
             <Link to={`/menu/${item.slug}`} key={item.id}>
-              <img src={item.image} alt={item.name} />
+              <MenuMedia source={item.image} alt={item.name} controls />
               <h2>{item.name}</h2>
               <p>{formatNaira(item.priceKobo)}</p>
             </Link>
@@ -2758,6 +2786,8 @@ function AdminDashboard({
   const [notice, setNotice] = useState('')
   const [publishError, setPublishError] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const [uploadingMediaId, setUploadingMediaId] = useState<number | null>(null)
+  const [mediaError, setMediaError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -2833,6 +2863,35 @@ function AdminDashboard({
     setDraftMenu((current) =>
       current.map((item) => (item.id === id ? { ...item, ...patch } : item)),
     )
+  }
+
+  async function uploadMenuMedia(itemId: number, file: File) {
+    setMediaError('')
+    setUploadingMediaId(itemId)
+    try {
+      const form = new FormData()
+      form.set('media', file)
+      const response = await fetch('/api/admin/media', {
+        method: 'POST',
+        headers: { 'x-haven-admin-token': accessToken },
+        body: form,
+      })
+      const result = (await response.json()) as {
+        mediaUrl?: string
+        error?: string
+      }
+      if (!response.ok || !result.mediaUrl) {
+        throw new Error(result.error ?? 'Media could not be uploaded.')
+      }
+      updateMenuItem(itemId, { image: result.mediaUrl })
+      setNotice('Media uploaded. Publish approved content to make it live.')
+    } catch (error) {
+      setMediaError(
+        error instanceof Error ? error.message : 'Media could not be uploaded.',
+      )
+    } finally {
+      setUploadingMediaId(null)
+    }
   }
 
   function moveMenuItem(index: number, direction: -1 | 1) {
@@ -3243,7 +3302,7 @@ function AdminDashboard({
                 />
               </label>
               <label className="wide-field">
-                Image URL
+                Image or video URL
                 <input
                   value={item.image}
                   onChange={(event) =>
@@ -3252,21 +3311,19 @@ function AdminDashboard({
                 />
               </label>
               <label className="wide-field">
-                Upload or replace image
+                Upload or replace image/video
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                  disabled={uploadingMediaId === item.id}
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     if (!file) return
-                    const reader = new FileReader()
-                    reader.onload = () =>
-                      updateMenuItem(item.id, {
-                        image: String(reader.result),
-                      })
-                    reader.readAsDataURL(file)
+                    void uploadMenuMedia(item.id, file)
                   }}
                 />
+                {uploadingMediaId === item.id && <small>Uploading media…</small>}
+                {mediaError && <small role="alert">{mediaError}</small>}
               </label>
               <label>
                 Ingredients (comma separated)
@@ -3877,7 +3934,7 @@ function CartDrawer({
                 if (!item) return null
                 return (
                   <div className="cart-item" key={cartEntryKey(entry)}>
-                    <img src={item.image} alt="" />
+                    <MenuMedia source={item.image} alt="" />
                     <div>
                       <strong>{item.name}</strong>
                       <span>{formatNaira(item.priceKobo)}</span>

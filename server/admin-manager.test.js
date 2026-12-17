@@ -84,6 +84,33 @@ test('staff tokens are scoped, stored as hashes and revocable', (t) => {
   assert.equal(manager.authorize(created.token, 'kitchen').authorized, false)
 })
 
+test('legacy menu records receive safe owner-editor defaults', (t) => {
+  const { manager } = createManager(t)
+  assert.deepEqual(manager.getSite().menuItems[0].suggestedItemIds, [])
+  assert.equal(manager.getSite().menuItems[0].popularity, 0)
+
+  const current = manager.getSite()
+  const updated = manager.updateSite({
+    site: current.site,
+    menuItems: current.menuItems,
+    moments: current.moments,
+  })
+
+  assert.deepEqual(updated.menuItems[0].suggestedItemIds, [])
+  assert.equal(updated.menuItems[0].popularity, 0)
+})
+
+test('legacy site settings receive safe owner-editor defaults', (t) => {
+  const { manager } = createManager(t)
+  assert.deepEqual(manager.getSite().site.settings.deliveryZones, [])
+  assert.deepEqual(manager.getSite().site.settings.optionalServices, {
+    promotions: false,
+    giftMeals: false,
+    reservations: false,
+    catering: false,
+  })
+})
+
 test('existing blank contact settings inherit newly supplied defaults', (t) => {
   const { manager, filePath, staffFilePath, initialState } = createManager(t)
   const current = manager.getSite()
