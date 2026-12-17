@@ -92,14 +92,38 @@ function socialLinkText(platform: string, url: string) {
   return `${platformName}: ${name} — ${url}`
 }
 
-const momentImageItemIds: Record<string, number> = {
-  'family-meal': 2,
-  'quick-lunch': 4,
-  'date-night': 6,
-  celebration: 5,
-  'office-meal': 4,
-  'comfort-meal': 3,
-  'send-someone-a-meal': 2,
+const momentImageDetails: Record<
+  string,
+  { src: string; alt: string }
+> = {
+  'family-meal': {
+    src: '/family-meal.jpg',
+    alt: 'A Nigerian family sharing a generous meal together',
+  },
+  'quick-lunch': {
+    src: '/quick-lunch.jpg',
+    alt: 'A professional enjoying a freshly prepared lunch during a work break',
+  },
+  'date-night': {
+    src: '/date-night.jpg',
+    alt: 'A couple enjoying an intimate candlelit dinner',
+  },
+  celebration: {
+    src: '/celebration.jpg',
+    alt: 'A premium tray of colourful Nigerian small chops',
+  },
+  'office-meal': {
+    src: '/office-meal.jpg',
+    alt: 'Colleagues enjoying individual meals together in a professional office',
+  },
+  'comfort-meal': {
+    src: '/comfort-meal.jpg',
+    alt: 'Authentic Nigerian egusi soup served with pounded yam',
+  },
+  'send-someone-a-meal': {
+    src: '/send-someone-a-meal.jpg',
+    alt: 'A customer receiving a meal delivery with Haven-branded packaging',
+  },
 }
 
 const faqItems = [
@@ -1217,17 +1241,21 @@ function MomentsPage({
           const curated = menuItems.filter((item) =>
             moment.itemIds.includes(item.id),
           )
-          const imageItem =
-            menuItems.find(
-              (item) => item.id === momentImageItemIds[moment.id],
-            ) ?? curated[0]
+          const imageDetails = momentImageDetails[moment.id]
+          const fallbackItem = curated[0]
+          const imageSource = imageDetails?.src ?? fallbackItem?.image
+          const imageAlt =
+            imageDetails?.alt ??
+            `${moment.title}: ${fallbackItem?.name ?? 'Haven meal'}`
           return (
             <article className="moment-card" key={moment.id}>
-              {imageItem && (
+              {imageSource && (
                 <div className="moment-card-image">
                   <img
-                    src={imageItem.image}
-                    alt={`${moment.title}: ${imageItem.name}`}
+                    src={imageSource}
+                    alt={imageAlt}
+                    width="1600"
+                    height="900"
                     loading="lazy"
                     decoding="async"
                   />
