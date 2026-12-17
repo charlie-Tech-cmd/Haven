@@ -114,16 +114,16 @@ export const defaultSettings: AdminSettings = {
     catering: false,
   },
   contact: {
-    email: '',
-    phone: '',
+    email: 'havenkitchenhub@gmail.com',
+    phone: '07075345206',
     address: '',
     hours: '',
     serviceArea: '',
-    whatsapp: '',
+    whatsapp: '+2347075345206',
   },
   socialLinks: {
-    instagram: '',
-    facebook: '',
+    instagram: 'https://www.instagram.com/havenkitchenhubng',
+    facebook: 'https://www.facebook.com/HavenKitchenHub',
     tiktok: '',
   },
 }
