@@ -5,7 +5,6 @@ const allowedEvents = new Set([
   'landing',
   'menu_view',
   'add_to_cart',
-  'order_completed',
 ])
 
 function parseCookies(header = '') {
@@ -60,11 +59,51 @@ function validateDestination(destination, frontendUrl) {
   if (parsed.origin !== frontend.origin) {
     throw new Error('QR destination must remain on the Haven origin.')
   }
+  let normalizedPath
+  try {
+    normalizedPath = decodeURIComponent(parsed.pathname).toLowerCase()
+  } catch {
+    throw new Error('QR destination is invalid.')
+  }
+  if (normalizedPath.includes('\\') || hasControlCharacters(normalizedPath)) {
+    throw new Error('QR destination is invalid.')
+  }
+  const privatePathPrefixes = [
+    '/account',
+    '/admin',
+    '/checkout',
+    '/gift',
+    '/group',
+    '/orders',
+    '/payment',
+    '/profile',
+    '/reservations',
+    '/rewards',
+    '/track-order',
+  ]
   if (
-    parsed.pathname === '/api' ||
-    parsed.pathname.startsWith('/api/') ||
-    parsed.pathname === '/qr' ||
-    parsed.pathname.startsWith('/qr/')
+    privatePathPrefixes.some(
+      (path) => normalizedPath === path || normalizedPath.startsWith(`${path}/`),
+    )
+  ) {
+    throw new Error('QR destinations cannot target private customer or admin pages.')
+  }
+  const sensitiveQueryKey =
+    /(token|secret|password|email|phone|address|order|profile|session|payment|auth|api[-_.]?key)/i
+  const queryKeys = [
+    ...parsed.searchParams.keys(),
+    ...new URLSearchParams(parsed.hash.slice(1)).keys(),
+  ]
+  for (const key of queryKeys) {
+    if (sensitiveQueryKey.test(key)) {
+      throw new Error('QR destinations cannot contain private query parameters.')
+    }
+  }
+  if (
+    normalizedPath === '/api' ||
+    normalizedPath.startsWith('/api/') ||
+    normalizedPath === '/qr' ||
+    normalizedPath.startsWith('/qr/')
   ) {
     throw new Error('QR destination cannot target a management endpoint.')
   }
@@ -144,6 +183,9 @@ export function createQrManager({
   }
 
   function create(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new Error('QR code details are invalid.')
+    }
     const label = safeTextInput(input.label)
     const campaignId = safeCodeInput(input.campaignId)
     const purpose = safeTextInput(input.purpose)
@@ -158,6 +200,12 @@ export function createQrManager({
     }
     if (purpose.toLowerCase() === 'table' && !tableId) {
       throw new Error('A table identifier is required for table QR codes.')
+    }
+    if (purpose.toLowerCase() !== 'table' && tableId) {
+      throw new Error('A table identifier is only valid for table QR codes.')
+    }
+    if (input.active !== undefined && typeof input.active !== 'boolean') {
+      throw new Error('QR active status must be true or false.')
     }
 
     const code = generateCode()
@@ -191,34 +239,57 @@ export function createQrManager({
   function update(id, patch) {
     const record = codes.get(id)
     if (!record) throw new Error('QR code was not found.')
-    if (patch.destination !== undefined) {
-      const validated = validateDestination(patch.destination, frontendUrl)
-      record.destination = appendAttribution(
-        validated,
-        record.code,
-        record.campaignId,
-      )
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new Error('QR code changes are invalid.')
     }
-    if (patch.label !== undefined) record.label = safeTextInput(patch.label)
+    const updated = { ...record }
+    if (patch.destination !== undefined) {
+      updated.destination = validateDestination(patch.destination, frontendUrl)
+    }
+    if (patch.label !== undefined) updated.label = safeTextInput(patch.label)
     if (patch.purpose !== undefined) {
-      record.purpose = safeTextInput(patch.purpose)
+      updated.purpose = safeTextInput(patch.purpose)
     }
     if (patch.campaignId !== undefined) {
-      record.campaignId = safeCodeInput(patch.campaignId)
-      record.destination = appendAttribution(
-        validateDestination(record.destination, frontendUrl),
-        record.code,
-        record.campaignId,
-      )
+      updated.campaignId = safeCodeInput(patch.campaignId)
     }
     if (patch.placement !== undefined) {
-      record.placement = safeTextInput(patch.placement)
+      updated.placement = safeTextInput(patch.placement)
     }
     if (patch.tableId !== undefined) {
-      record.tableId =
+      updated.tableId =
         patch.tableId === '' ? null : safeCodeInput(patch.tableId)
     }
-    if (patch.active !== undefined) record.active = Boolean(patch.active)
+    const isTableCode = updated.purpose.toLowerCase() === 'table'
+    if (isTableCode && !tableEnabled) {
+      throw new Error('Table QR ordering is not enabled.')
+    }
+    if (isTableCode && !updated.tableId) {
+      throw new Error('A table identifier is required for table QR codes.')
+    }
+    if (!isTableCode && updated.tableId) {
+      throw new Error('A table identifier is only valid for table QR codes.')
+    }
+    if (patch.active !== undefined) {
+      if (typeof patch.active !== 'boolean') {
+        throw new Error('QR active status must be true or false.')
+      }
+      updated.active = patch.active
+    }
+    const destination = new URL(
+      validateDestination(updated.destination, frontendUrl),
+    )
+    if (isTableCode) {
+      destination.searchParams.set('table', updated.tableId)
+    } else {
+      destination.searchParams.delete('table')
+    }
+    updated.destination = appendAttribution(
+      destination.toString(),
+      updated.code,
+      updated.campaignId,
+    )
+    Object.assign(record, updated)
     record.updatedAt = new Date().toISOString()
     return publicRecord(record)
   }

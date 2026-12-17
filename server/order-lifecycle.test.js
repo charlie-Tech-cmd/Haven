@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   canTransition,
   createOrderLifecycle,
+  publicOrderStatus,
   transitionOrder,
 } from './order-lifecycle.js'
 
@@ -52,4 +53,18 @@ test('terminal lifecycle statuses cannot advance', () => {
   transitionOrder(delivery, 'out_for_delivery', '', 'admin')
   transitionOrder(delivery, 'delivered', '', 'admin')
   assert.equal(canTransition(delivery, 'cancelled'), false)
+})
+
+test('public order status omits internal history reasons and actors', () => {
+  const delivery = order()
+  transitionOrder(delivery, 'accepted', 'Private staff note', 'admin-user-1')
+
+  const status = publicOrderStatus(delivery)
+
+  assert.deepEqual(
+    status.statusHistory.map((entry) => Object.keys(entry).sort()),
+    [['occurredAt', 'status'], ['occurredAt', 'status']],
+  )
+  assert.equal(JSON.stringify(status).includes('Private staff note'), false)
+  assert.equal(JSON.stringify(status).includes('admin-user-1'), false)
 })

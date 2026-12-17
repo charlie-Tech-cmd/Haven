@@ -572,10 +572,15 @@ function PaymentsModule({ token }: { token: string }) {
     setActionError('')
     setNotice('')
     try {
+      const storageKey = `haven-refund-key:${orderId}`
+      const refundKey = sessionStorage.getItem(storageKey) ?? crypto.randomUUID()
+      sessionStorage.setItem(storageKey, refundKey)
       await adminRequest(token, '/api/payments/refund', {
         method: 'POST',
+        headers: { 'Idempotency-Key': refundKey },
         body: JSON.stringify({ orderId, reason: 'Refund requested from admin dashboard' }),
       })
+      sessionStorage.removeItem(storageKey)
       setNotice(`Refund request recorded for ${orderId}.`)
       await reload()
     } catch (requestError: unknown) {

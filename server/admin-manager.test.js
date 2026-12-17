@@ -299,3 +299,33 @@ test('an unset administrator token never authenticates an empty token', (t) => {
   })
   assert.equal(manager.authorize('', 'settings').authorized, false)
 })
+
+test('security audit events persist with only actor, action and resource metadata', (t) => {
+  const { manager, filePath, staffFilePath, initialState } = createManager(t)
+  const event = manager.recordAuditEvent({
+    actor: 'owner',
+    action: 'payment.refund.requested',
+    resourceId: 'HAV-ORDER-123',
+    token: 'must-not-be-recorded',
+  })
+
+  assert.deepEqual(Object.keys(event).sort(), [
+    'action',
+    'actor',
+    'id',
+    'occurredAt',
+    'resourceId',
+  ])
+  assert.equal(
+    JSON.stringify(manager.auditEvents()).includes('must-not-be-recorded'),
+    false,
+  )
+
+  const restored = createAdminManager({
+    filePath,
+    staffFilePath,
+    adminToken: 'owner-token',
+    initialState,
+  })
+  assert.deepEqual(restored.auditEvents(), [event])
+})

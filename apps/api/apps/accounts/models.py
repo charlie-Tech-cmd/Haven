@@ -3,6 +3,12 @@ from django.core.validators import RegexValidator
 from django.db import models
 
 
+nigerian_mobile_validator = RegexValidator(
+    r"^(?:\+234|0)[789]\d{9}$",
+    "Enter a Nigerian mobile number, for example 08012345678 or +2348012345678.",
+)
+
+
 class CustomerProfile(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -12,12 +18,7 @@ class CustomerProfile(models.Model):
     phone = models.CharField(
         max_length=14,
         blank=True,
-        validators=[
-            RegexValidator(
-                r"^(?:\+234|0)[789]\d{9}$",
-                "Enter a Nigerian mobile number, for example 08012345678 or +2348012345678.",
-            )
-        ],
+        validators=[nigerian_mobile_validator],
     )
     marketing_opt_in = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

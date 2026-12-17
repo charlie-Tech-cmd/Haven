@@ -17,10 +17,11 @@
     "api:dev": "python apps/api/manage.py runserver 127.0.0.1:8000",
     "api:migrate": "python apps/api/manage.py migrate",
     "api:check": "python apps/api/manage.py check",
-    "api:test": "python apps/api/manage.py test apps.menu.tests apps.checkout.tests apps.inventory.tests apps.orders.tests apps.rewards.tests"
+    "api:test": "python apps/api/manage.py test apps.accounts.tests apps.staff.tests apps.menu.tests apps.checkout.tests apps.inventory.tests apps.orders.tests apps.rewards.tests"
   },
   "dependencies": {
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

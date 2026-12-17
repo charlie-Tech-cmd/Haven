@@ -45,6 +45,10 @@ import {
 } from './experience'
 import type { CartAdd, CartEntry } from './cart'
 import { cartEntryKey } from './cart'
+import {
+  getLastOrderReference,
+  getOrderAccessToken,
+} from './order-access'
 import { CheckoutPage } from './Checkout'
 import { AdminOperationsDashboard, KitchenDisplay } from './AdminOperations'
 import {
@@ -148,8 +152,7 @@ function trackAnalyticsEvent(
     | 'organic_landing'
     | 'menu_view'
     | 'moment_view'
-    | 'add_to_cart'
-    | 'order_completed',
+    | 'add_to_cart',
   details: Record<string, string | number> = {},
 ) {
   const eventId = crypto.randomUUID()
@@ -1470,7 +1473,13 @@ function FeedbackPage() {
 }
 
 function TrackingPage() {
-  const [reference, setReference] = useState('')
+  const [reference, setReference] = useState(getLastOrderReference)
+  const [trackingToken, setTrackingToken] = useState(() => {
+    const lastOrderReference = getLastOrderReference()
+    return lastOrderReference
+      ? getOrderAccessToken(lastOrderReference)
+      : ''
+  })
   const [status, setStatus] = useState<{
     orderId: string
     statusLabel: string
@@ -1478,7 +1487,6 @@ function TrackingPage() {
     fulfillmentType: string
     statusHistory: Array<{
       status: string
-      reason: string
       occurredAt: string
     }>
     riderTrackingUrl: string | null
@@ -1500,8 +1508,16 @@ function TrackingPage() {
             setError('')
             setStatus(null)
             try {
+              const accessToken =
+                trackingToken.trim() || getOrderAccessToken(reference.trim())
+              if (!accessToken) {
+                throw new Error(
+                  'Enter the private tracking code from your order confirmation.',
+                )
+              }
               const response = await fetch(
                 `/api/orders/${encodeURIComponent(reference.trim())}`,
+                { headers: { 'X-Haven-Order-Token': accessToken } },
               )
               const result = (await response.json()) as {
                 error?: string
@@ -1511,7 +1527,6 @@ function TrackingPage() {
                 fulfillmentType?: string
                 statusHistory?: Array<{
                   status: string
-                  reason: string
                   occurredAt: string
                 }>
                 riderTrackingUrl?: string | null
@@ -1543,8 +1558,17 @@ function TrackingPage() {
             id="order-reference"
             value={reference}
             onChange={(event) => setReference(event.target.value)}
-            placeholder="e.g. HAV-000001"
+            placeholder="e.g. HAV-12AB34CD56EF7890"
             required
+          />
+          <label htmlFor="order-tracking-code">Private tracking code</label>
+          <input
+            id="order-tracking-code"
+            type="password"
+            autoComplete="off"
+            value={trackingToken}
+            onChange={(event) => setTrackingToken(event.target.value)}
+            placeholder="Use the code from your order confirmation"
           />
           <button className="primary-button" type="submit" disabled={loading}>
             {loading ? 'Checking…' : 'Check order'}
@@ -1563,7 +1587,6 @@ function TrackingPage() {
               {status.statusHistory.map((entry) => (
                 <li key={`${entry.status}-${entry.occurredAt}`}>
                   <strong>{entry.status.replaceAll('_', ' ')}</strong>
-                  {entry.reason && <span>{entry.reason}</span>}
                   <small>{new Date(entry.occurredAt).toLocaleString()}</small>
                 </li>
               ))}
@@ -1622,9 +1645,14 @@ function AccountPage({
     const controller = new AbortController()
     Promise.all(
       draft.previousOrders.map(async (order) => {
+        const accessToken = getOrderAccessToken(order.id)
+        if (!accessToken) return null
         const response = await fetch(
           `/api/orders/${encodeURIComponent(order.id)}`,
-          { signal: controller.signal },
+          {
+            headers: { 'X-Haven-Order-Token': accessToken },
+            signal: controller.signal,
+          },
         )
         if (!response.ok) return null
         const result = (await response.json()) as {

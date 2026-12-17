@@ -105,6 +105,47 @@ a different private data directory. This file-backed store is intended for a
 single server instance; production multi-instance deployments should use a
 shared transactional database and secure backups.
 
+## Security and privacy controls
+
+The Express API applies per-IP limits to `/api` (120 requests/minute), checkout
+orders (20/minute) and `/qr` (60/minute). Adjust these with
+`HAVEN_API_RATE_LIMIT_MAX`, `HAVEN_CHECKOUT_RATE_LIMIT_MAX` and
+`HAVEN_QR_RATE_LIMIT_MAX`. The default proxy trust is disabled. Set
+`HAVEN_TRUST_PROXY_HOPS` only to the exact number of trusted reverse-proxy hops;
+do not trust client-supplied forwarding headers. Rate-limit counters use
+process-local storage and are not shared across instances.
+
+Guest order and payment status require both the order reference and a private
+tracking code returned after checkout. The frontend keeps the code in the
+current browser session; customers must keep it private. Checkout and refunds
+require idempotency keys; reusing a key with different request details is
+rejected. Orders and idempotency records in the legacy Express app remain
+process-local, so they do not survive a server restart and are not suitable for
+multi-instance production order storage.
+
+Payment webhooks are signature-verified, exact duplicates are idempotent, and
+conflicting reuse of a provider event ID is rejected. QR redirects reject
+private account, order and payment paths and sensitive query parameters.
+Client analytics cannot create completed-order or monetary-value events;
+completed orders are recorded from the server-side order lifecycle.
+
+Administrative changes to content, staff access, orders, inventory, payments,
+promotions, feedback and QR codes are recorded as metadata-only audit events.
+Owners and staff with the settings permission can read `/api/admin/audit`.
+Audit entries omit credentials, customer details and request payloads and are
+stored in the configured Haven data directory.
+
+The Django API provides password-validated customer registration, session
+login/logout, authenticated customer reads, CSRF-protected session writes and
+DRF throttling. Retrieve a CSRF token from `/api/v1/auth/csrf/` and send it as
+`X-CSRFToken` on registration, login and logout. A tested DRF staff permission
+class is available for future staff endpoints; it requires an active staff
+profile and the corresponding Django group permission. These Django endpoints
+are part of the incremental migration; the existing Express/Vite customer
+experience remains the current production entry point. Django throttle
+counters use the configured cache (local memory by default); use the optional
+Redis cache for shared counters across multiple application workers.
+
 ## Payment providers
 
 Copy `.env.example` to `.env` and set server-side credentials. Supported

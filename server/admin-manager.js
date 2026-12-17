@@ -341,6 +341,7 @@ export function createAdminManager({
     promotions: [],
     feedback: [],
     analyticsEvents: [],
+    auditLog: [],
   })
   let staff = loadJson(staffFilePath, [])
 
@@ -682,6 +683,32 @@ export function createAdminManager({
     return clone(state.analyticsEvents)
   }
 
+  function recordAuditEvent(input) {
+    if (!isRecord(input)) throw new Error('Audit event is invalid.')
+    const action = text(input.action, 'Audit action', 80)
+    if (!/^[a-z][a-z0-9._-]*$/.test(action)) {
+      throw new Error('Audit action is invalid.')
+    }
+    const event = {
+      id: randomUUID(),
+      actor: text(input.actor, 'Audit actor', 120),
+      action,
+      resourceId: text(input.resourceId ?? '', 'Audit resource', 120, true),
+      occurredAt: new Date().toISOString(),
+    }
+    const previous = Array.isArray(state.auditLog) ? state.auditLog : []
+    state = {
+      ...state,
+      auditLog: [...previous.slice(-9999), event],
+    }
+    persistState()
+    return clone(event)
+  }
+
+  function auditEvents() {
+    return clone(Array.isArray(state.auditLog) ? state.auditLog : [])
+  }
+
   return {
     authorize,
     listStaff,
@@ -700,6 +727,8 @@ export function createAdminManager({
     updateFeedback,
     recordAnalyticsEvent,
     analyticsEvents,
+    recordAuditEvent,
+    auditEvents,
     staffPermissions: [...staffPermissions],
   }
 }

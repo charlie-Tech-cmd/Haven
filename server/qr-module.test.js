@@ -15,6 +15,46 @@ test('QR destinations remain on the Haven origin', () => {
     () => validateDestination('//example.com/menu', 'http://localhost:5173'),
     /Protocol-relative/,
   )
+  assert.throws(
+    () => validateDestination('/account/orders', 'http://localhost:5173'),
+    /private customer or admin/,
+  )
+  assert.throws(
+    () => validateDestination('/Account%2FOrders', 'http://localhost:5173'),
+    /private customer or admin/,
+  )
+  assert.throws(
+    () =>
+      validateDestination(
+        '/menu%5C..%5Caccount',
+        'http://localhost:5173',
+      ),
+    /QR destination is invalid/,
+  )
+  assert.throws(
+    () =>
+      validateDestination(
+        '/menu?orderId=HAV-PRIVATE',
+        'http://localhost:5173',
+      ),
+    /private query parameters/,
+  )
+  assert.throws(
+      () =>
+        validateDestination(
+          '/menu?token_id=private',
+          'http://localhost:5173',
+        ),
+      /private query parameters/,
+  )
+  assert.throws(
+      () =>
+        validateDestination(
+          '/menu#access_token=private',
+          'http://localhost:5173',
+        ),
+      /private query parameters/,
+  )
 })
 
 test('QR manager creates stable campaign redirects and deduplicates events', async () => {
@@ -46,6 +86,16 @@ test('QR manager creates stable campaign redirects and deduplicates events', asy
     eventId: 'landing-1',
     visitorId: 'visitor-1',
   }), false)
+  assert.throws(
+    () =>
+      manager.recordEvent({
+        event: 'order_completed',
+        code: record.code,
+        eventId: 'forged-order-completion',
+        visitorId: 'visitor-1',
+      }),
+    /not supported/,
+  )
   manager.recordOrder({
     code: record.code,
     orderId: 'HAV-ORDER',
@@ -75,4 +125,29 @@ test('table QR codes require table-enabled configuration', () => {
       }),
     /Table QR ordering is not enabled/,
   )
+})
+
+test('QR updates enforce private destinations and table rules atomically', () => {
+  const manager = createQrManager({
+    frontendUrl: 'http://localhost:5173',
+    tableEnabled: false,
+  })
+  const record = manager.create({
+    label: 'Menu campaign',
+    purpose: 'Menu',
+    destination: '/menu',
+    campaignId: 'MENU_2026',
+    placement: 'Storefront',
+  })
+
+  assert.throws(
+    () => manager.update(record.id, { destination: '/account' }),
+    /private customer or admin/,
+  )
+  assert.equal(manager.getById(record.id).destination.includes('/menu'), true)
+  assert.throws(
+    () => manager.update(record.id, { purpose: 'Table', tableId: 'T01' }),
+    /Table QR ordering is not enabled/,
+  )
+  assert.equal(manager.getById(record.id).purpose, 'Menu')
 })

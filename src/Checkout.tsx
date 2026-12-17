@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { CartEntry } from './cart'
 import type { CustomerProfile, MenuItem } from './experience'
+import { getOrderAccessToken, saveOrderAccessToken } from './order-access'
 
 type CheckoutConfig = {
   deliveryEnabled: boolean
@@ -53,8 +54,18 @@ function retentionProfileId() {
   return typeof value === 'string' ? value : ''
 }
 
+function checkoutIdempotencyKey() {
+  const storageKey = 'haven-checkout-idempotency-key'
+  const existing = sessionStorage.getItem(storageKey)
+  if (existing && /^[a-f0-9-]{36}$/i.test(existing)) return existing
+  const key = crypto.randomUUID()
+  sessionStorage.setItem(storageKey, key)
+  return key
+}
+
 type OrderResult = {
   orderId: string
+  trackingToken: string
   status: string
   paymentStatus: string
   quote: CheckoutQuote
@@ -134,10 +145,21 @@ export function CheckoutPage({
     orderId: string
     status: string
     paymentStatus: string
+    trackingToken: string
   } | null>(null)
-  const [idempotencyKey] = useState(() => crypto.randomUUID())
-  const paymentQueryFailed =
-    new URLSearchParams(window.location.search).get('payment') === 'failed'
+  const [idempotencyKey] = useState(checkoutIdempotencyKey)
+  const paymentParams = useMemo(
+    () => new URLSearchParams(window.location.search),
+    [],
+  )
+  const returnedOrderId = paymentParams.get('order')
+  const returnedPaymentStatus = paymentParams.get('payment')
+  const returnedTrackingToken = useMemo(
+    () =>
+      returnedOrderId ? getOrderAccessToken(returnedOrderId) : '',
+    [returnedOrderId],
+  )
+  const paymentQueryFailed = returnedPaymentStatus === 'failed'
 
   const requestItems = useMemo(
     () =>
@@ -231,11 +253,12 @@ export function CheckoutPage({
   }, [config?.rewardsEnabled])
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const orderId = params.get('order')
-    if (!orderId || params.get('payment') !== 'verified') return
+    const orderId = returnedOrderId
+    const trackingToken = returnedTrackingToken
+    if (!orderId || returnedPaymentStatus !== 'verified' || !trackingToken) return
     const controller = new AbortController()
     fetch(`/api/payments/status/${encodeURIComponent(orderId)}`, {
+      headers: { 'X-Haven-Order-Token': trackingToken },
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -248,7 +271,7 @@ export function CheckoutPage({
           paymentStatus: string
         }
       })
-      .then(setServerStatus)
+      .then((status) => setServerStatus({ ...status, trackingToken }))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
         setOrderError(
@@ -258,7 +281,7 @@ export function CheckoutPage({
         )
       })
     return () => controller.abort()
-  }, [])
+  }, [returnedOrderId, returnedPaymentStatus, returnedTrackingToken])
 
   useEffect(() => {
     if (!config || cart.length === 0) {
@@ -366,17 +389,21 @@ export function CheckoutPage({
       })
       const result = (await response.json()) as {
         error?: string
-        order?: OrderResult
+        order?: Omit<OrderResult, 'trackingToken'>
+        trackingToken?: string
       }
-      if (!response.ok || !result.order) {
+      if (!response.ok || !result.order || !result.trackingToken) {
         throw new Error(result.error ?? 'The order could not be submitted.')
       }
-      onOrderCreated(result.order)
-      if (result.order.payment.authorizationUrl) {
-        window.location.assign(result.order.payment.authorizationUrl)
+      const order = { ...result.order, trackingToken: result.trackingToken }
+      saveOrderAccessToken(order.orderId, order.trackingToken)
+      sessionStorage.removeItem('haven-checkout-idempotency-key')
+      onOrderCreated(order)
+      if (order.payment.authorizationUrl) {
+        window.location.assign(order.payment.authorizationUrl)
         return
       }
-      setOrderResult(result.order)
+      setOrderResult(order)
       onClear()
     } catch (error: unknown) {
       setOrderError(
@@ -387,6 +414,23 @@ export function CheckoutPage({
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (
+    returnedPaymentStatus === 'verified' &&
+    returnedOrderId &&
+    !returnedTrackingToken
+  ) {
+    return (
+      <section className="order-confirmation">
+        <span className="section-kicker">Order status unavailable</span>
+        <h1>We need your private tracking code.</h1>
+        <p>
+          This browser no longer has the order access code. Use the private
+          tracking code from your order confirmation to check the status.
+        </p>
+      </section>
+    )
   }
 
   if (cart.length === 0 && !orderResult) {
@@ -413,6 +457,10 @@ export function CheckoutPage({
           Order <strong>{orderResult.orderId}</strong> has been received.
           Payment status is <strong>{orderResult.paymentStatus}</strong>.
         </p>
+        <p>
+          Private order-tracking code: <code>{orderResult.trackingToken}</code>.
+          Keep it secret; it is required with your order reference.
+        </p>
         <div>
           <span>Final total</span>
           <strong>{formatNaira(orderResult.quote.totalKobo)}</strong>
@@ -430,6 +478,10 @@ export function CheckoutPage({
           Order <strong>{serverStatus.orderId}</strong> is{' '}
           <strong>{serverStatus.paymentStatus}</strong>. This status was
           retrieved from the Haven server, not from a success page.
+        </p>
+        <p>
+          Private order-tracking code: <code>{serverStatus.trackingToken}</code>.
+          Keep it secret; it is required with your order reference.
         </p>
       </section>
     )

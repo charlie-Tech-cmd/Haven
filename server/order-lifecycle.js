@@ -169,7 +169,10 @@ export function publicOrderStatus(order) {
     paymentStatus: order.paymentStatus,
     refundStatus: order.payment.refundStatus ?? null,
     fulfillmentType: order.fulfillment.type,
-    statusHistory: order.statusHistory,
+    statusHistory: order.statusHistory.map(({ status, occurredAt }) => ({
+      status,
+      occurredAt,
+    })),
     riderTrackingUrl:
       order.status === 'out_for_delivery'
         ? order.riderTrackingUrl ?? null

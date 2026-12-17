@@ -1,8 +1,14 @@
 import express from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto'
 import {
   createPaymentProvider,
   getConfiguredProviderName,
@@ -30,6 +36,69 @@ import { createAdminManager } from './server/admin-manager.js'
 const app = express()
 const port = Number(process.env.PORT ?? 3001)
 const root = dirname(fileURLToPath(import.meta.url))
+
+function readPositiveLimit(name, fallback, maximum = 10000) {
+  const raw = process.env[name]
+  if (raw === undefined) return fallback
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
+    throw new Error(`${name} must be an integer between 1 and ${maximum}.`)
+  }
+  return value
+}
+
+const trustedProxyHops = Number(process.env.HAVEN_TRUST_PROXY_HOPS ?? 0)
+if (
+  !Number.isSafeInteger(trustedProxyHops) ||
+  trustedProxyHops < 0 ||
+  trustedProxyHops > 10
+) {
+  throw new Error('HAVEN_TRUST_PROXY_HOPS must be an integer between 0 and 10.')
+}
+if (trustedProxyHops > 0) app.set('trust proxy', trustedProxyHops)
+app.disable('x-powered-by')
+app.use((_request, response, next) => {
+  response.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  })
+  next()
+})
+const apiRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: readPositiveLimit('HAVEN_API_RATE_LIMIT_MAX', 120),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_request, response) => {
+    response.status(429).json({ error: 'Too many requests. Please try again later.' })
+  },
+})
+const qrRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: readPositiveLimit('HAVEN_QR_RATE_LIMIT_MAX', 60),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_request, response) => {
+    response.status(429).json({ error: 'Too many requests. Please try again later.' })
+  },
+})
+const checkoutRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: readPositiveLimit('HAVEN_CHECKOUT_RATE_LIMIT_MAX', 20),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_request, response) => {
+    response.status(429).json({ error: 'Too many requests. Please try again later.' })
+  },
+})
+app.use('/api', apiRateLimit)
+app.use('/qr', qrRateLimit)
+app.use('/api', (_request, response, next) => {
+  response.set('Cache-Control', 'no-store')
+  next()
+})
 const dataDirectory = process.env.HAVEN_DATA_DIR
   ? resolve(process.env.HAVEN_DATA_DIR)
   : join(root, 'server', 'data')
@@ -86,13 +155,21 @@ moments.splice(
   ...persistedSite.moments.map((moment) => ({ ...moment, slug: moment.id })),
 )
 const orders = new Map()
+const orderAccessTokens = new Map()
 const paymentReferences = new Map()
 const paymentEvents = new Map()
 const idempotentOrders = new Map()
+const refundRequests = new Map()
 const feedbacks = new Map(
   adminManager.listFeedback().map((entry) => [entry.id, entry]),
 )
-const analyticsEvents = adminManager.analyticsEvents()
+const analyticsEvents = adminManager
+  .analyticsEvents()
+  .filter(
+    (event) =>
+      event.event !== 'order_completed' ||
+      event.verifiedBy === 'order_lifecycle',
+  )
 const analyticsEventIds = new Set(
   analyticsEvents.map((event) => event.eventId).filter(Boolean),
 )
@@ -214,6 +291,7 @@ function setOrderStatus(order, status, reason = '', actor = 'system') {
       page: '/checkout',
       orderId: order.orderId,
       valueKobo: order.quote.totalKobo,
+      verifiedBy: 'order_lifecycle',
       occurredAt: new Date().toISOString(),
     }
     try {
@@ -262,10 +340,6 @@ app.post(
 )
 
 app.use(express.json({ limit: '100kb' }))
-app.use('/api', (_request, response, next) => {
-  response.set('Cache-Control', 'no-store')
-  next()
-})
 
 app.post('/api/retention/consent', (request, response) => {
   try {
@@ -871,15 +945,17 @@ app.post('/api/analytics/event', (request, response) => {
     'menu_view',
     'moment_view',
     'add_to_cart',
-    'order_completed',
   ])
-  const event = request.body.event
-  const eventId = request.body.eventId
+  const body =
+    request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+      ? request.body
+      : {}
+  const event = body.event
+  const eventId = body.eventId
   if (
     !allowedEvents.has(event) ||
     typeof eventId !== 'string' ||
-    eventId.length < 10 ||
-    eventId.length > 100
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(eventId)
   ) {
     response.status(400).json({ error: 'Analytics event is invalid.' })
     return
@@ -893,32 +969,23 @@ app.post('/api/analytics/event', (request, response) => {
     'organic_search',
     'direct',
     'unknown',
-  ].includes(request.body.source)
-    ? request.body.source
+  ].includes(body.source)
+    ? body.source
     : 'unknown'
   const record = {
     event,
     eventId,
     source,
-    page:
-      typeof request.body.page === 'string'
-        ? request.body.page.slice(0, 120)
-        : '/',
+    page: publicAnalyticsPage(body.page),
     momentId:
-      typeof request.body.momentId === 'string'
-        ? request.body.momentId.slice(0, 100)
+      typeof body.momentId === 'string' &&
+      moments.some((moment) => moment.id === body.momentId && moment.active)
+        ? body.momentId
         : null,
-    itemId: Number.isSafeInteger(request.body.itemId)
-      ? request.body.itemId
-      : null,
-    orderId:
-      typeof request.body.orderId === 'string'
-        ? request.body.orderId.slice(0, 80)
-        : null,
-    valueKobo:
-      Number.isSafeInteger(request.body.valueKobo) &&
-      request.body.valueKobo >= 0
-        ? request.body.valueKobo
+    itemId:
+      Number.isSafeInteger(body.itemId) &&
+      catalog.some((item) => item.id === body.itemId)
+        ? body.itemId
         : null,
     occurredAt: new Date().toISOString(),
   }
@@ -934,6 +1001,48 @@ app.post('/api/analytics/event', (request, response) => {
     response.status(500).json({ error: 'Analytics event could not be recorded.' })
   }
 })
+
+function publicAnalyticsPage(value) {
+  if (
+    typeof value !== 'string' ||
+    value.length > 120 ||
+    !/^\/[a-z0-9/-]*$/i.test(value) ||
+    value.startsWith('//')
+  ) {
+    return '/'
+  }
+  if (publicSeoRoutes.includes(value)) return value
+
+  const segments = value.slice(1).split('/')
+  if (
+    segments.length === 2 &&
+    segments[0] === 'menu' &&
+    catalog.some((item) => item.slug === segments[1])
+  ) {
+    return value
+  }
+  if (
+    segments.length === 3 &&
+    segments[0] === 'menu' &&
+    segments[1] === 'category' &&
+    adminManager
+      .getSite()
+      .site.settings.categories.some(
+        (category) =>
+          category.toLowerCase().replace(/[^a-z0-9]+/g, '-') === segments[2],
+      )
+  ) {
+    return value
+  }
+  if (
+    segments.length === 2 &&
+    segments[0] === 'moments' &&
+    moments.some((moment) => moment.id === segments[1] && moment.active)
+  ) {
+    return value
+  }
+  return '/'
+}
 
 app.post('/api/feedback', (request, response) => {
   const name =
@@ -984,6 +1093,31 @@ class ValidationError extends Error {
   }
 }
 
+function validIdempotencyKey(value) {
+  return (
+    typeof value === 'string' &&
+    value.length >= 16 &&
+    value.length <= 128 &&
+    /^[a-zA-Z0-9._:-]+$/.test(value)
+  )
+}
+
+function hasOrderAccess(request, order) {
+  const supplied = request.get('x-haven-order-token')
+  const expectedHash = orderAccessTokens.get(order.orderId)
+  if (
+    typeof supplied !== 'string' ||
+    supplied.length !== 64 ||
+    !expectedHash ||
+    !/^[a-f0-9]{64}$/i.test(supplied)
+  ) {
+    return false
+  }
+  const suppliedHash = createHash('sha256').update(supplied).digest()
+  const expectedBuffer = Buffer.from(expectedHash, 'hex')
+  return timingSafeEqual(suppliedHash, expectedBuffer)
+}
+
 function publicConfig() {
   const activeZones = activeDeliveryZones()
   const deliveryZones = activeZones
@@ -1017,6 +1151,8 @@ function activeDeliveryZones() {
 function validateFulfillment(fulfillment) {
   if (
     !fulfillment ||
+    typeof fulfillment !== 'object' ||
+    Array.isArray(fulfillment) ||
     !['delivery', 'pickup', 'table'].includes(fulfillment.type)
   ) {
     throw new ValidationError(
@@ -1055,13 +1191,21 @@ function validateFulfillment(fulfillment) {
   if (
     fulfillment.type === 'table' &&
     (typeof fulfillment.tableId !== 'string' ||
-      fulfillment.tableId.trim().length < 1)
+      fulfillment.tableId.trim().length < 1 ||
+      fulfillment.tableId.length > 80 ||
+      !/^[a-zA-Z0-9_-]+$/.test(fulfillment.tableId))
   ) {
     throw new ValidationError('A valid table identifier is required.')
   }
   if (fulfillment.scheduledAt) {
     if (!config.scheduledEnabled) {
       throw new ValidationError('Scheduled orders are not currently enabled.')
+    }
+    if (
+      typeof fulfillment.scheduledAt !== 'string' ||
+      fulfillment.scheduledAt.length > 40
+    ) {
+      throw new ValidationError('Choose a valid future date and time.')
     }
     const scheduledTime = new Date(fulfillment.scheduledAt)
     if (
@@ -1104,13 +1248,20 @@ function validateItems(items) {
     if (!Array.isArray(entry.extras)) {
       throw new ValidationError('A basket item has invalid extras.')
     }
+    if (
+      entry.extras.length > 20 ||
+      entry.extras.some((extraId) => typeof extraId !== 'string')
+    ) {
+      throw new ValidationError('A basket item has invalid extras.')
+    }
     if (new Set(entry.extras).size !== entry.extras.length) {
       throw new ValidationError('Duplicate extras are not allowed.')
     }
     if (
       !entry.modifiers ||
       typeof entry.modifiers !== 'object' ||
-      Array.isArray(entry.modifiers)
+      Array.isArray(entry.modifiers) ||
+      Object.keys(entry.modifiers).length > 20
     ) {
       throw new ValidationError('A basket item has invalid modifiers.')
     }
@@ -1152,6 +1303,9 @@ function validateItems(items) {
 }
 
 function buildQuote(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ValidationError('Checkout details are invalid.')
+  }
   validateFulfillment(body.fulfillment)
   const validatedItems = validateItems(body.items)
 
@@ -1163,6 +1317,9 @@ function buildQuote(body) {
     )
     const lineTotalKobo = (item.priceKobo + extraTotal) * quantity
     subtotalKobo += lineTotalKobo
+    if (!Number.isSafeInteger(subtotalKobo)) {
+      throw new ValidationError('The basket total is invalid.')
+    }
     return {
       itemId: item.id,
       name: item.name,
@@ -1264,17 +1421,21 @@ function buildQuote(body) {
 }
 
 function validateCustomer(customer, fulfillment) {
-  if (!customer || typeof customer !== 'object') {
+  if (!customer || typeof customer !== 'object' || Array.isArray(customer)) {
     throw new ValidationError('Customer information is required.')
   }
   if (
     typeof customer.name !== 'string' ||
-    customer.name.trim().length < 2
+    customer.name.trim().length < 2 ||
+    customer.name.trim().length > 120 ||
+    containsControlCharacters(customer.name)
   ) {
     throw new ValidationError('Enter a valid customer name.')
   }
   if (
     typeof customer.phone !== 'string' ||
+    customer.phone.length > 32 ||
+    !/^[+()\d\s-]+$/.test(customer.phone) ||
     customer.phone.replace(/\D/g, '').length < 7 ||
     customer.phone.replace(/\D/g, '').length > 15
   ) {
@@ -1286,14 +1447,16 @@ function validateCustomer(customer, fulfillment) {
   if (
     customer.email &&
     (typeof customer.email !== 'string' ||
-      !customer.email.includes('@'))
+      customer.email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email))
   ) {
     throw new ValidationError('Enter a valid email address.')
   }
   if (
     method?.type === 'provider' &&
     (typeof customer.email !== 'string' ||
-      !customer.email.includes('@'))
+      customer.email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email))
   ) {
     throw new ValidationError(
       'A valid email address is required for provider payments.',
@@ -1302,12 +1465,16 @@ function validateCustomer(customer, fulfillment) {
   if (
     fulfillment.type === 'delivery' &&
     (typeof customer.address !== 'string' ||
-      customer.address.trim().length < 5)
+      customer.address.trim().length < 5 ||
+      customer.address.length > 500 ||
+      containsControlCharacters(customer.address, true))
   ) {
     throw new ValidationError('Enter a valid delivery address.')
   }
   if (
-    typeof customer.notes !== 'string'
+    typeof customer.notes !== 'string' ||
+    customer.notes.length > 1000 ||
+    containsControlCharacters(customer.notes, true)
   ) {
     throw new ValidationError('Order notes must be text.')
   }
@@ -1320,11 +1487,27 @@ function validateCustomer(customer, fulfillment) {
   }
 }
 
+function containsControlCharacters(value, allowLineBreaks = false) {
+  for (const character of value) {
+    const code = character.codePointAt(0)
+    if (
+      code === 127 ||
+      (code !== undefined &&
+        code < 32 &&
+        !(allowLineBreaks && [9, 10, 13].includes(code)))
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 async function createOrderRecord(body, options = {}) {
   validateFulfillment(body.fulfillment)
   validateCustomer(body.customer, body.fulfillment)
   const quote = buildQuote(body)
-  const orderId = `HAV-${randomUUID().slice(0, 8).toUpperCase()}`
+  const orderId = `HAV-${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`
+  const trackingToken = randomBytes(32).toString('hex')
   const paymentMethod = getPaymentMethod(body.customer.paymentMethod)
   const campaignRecord = options.campaignCode
     ? qrManager.getByCode(options.campaignCode)
@@ -1395,6 +1578,10 @@ async function createOrderRecord(body, options = {}) {
     value: rewardProfileId,
     enumerable: false,
   })
+  Object.defineProperty(order, 'trackingToken', {
+    value: trackingToken,
+    enumerable: false,
+  })
   createOrderLifecycle(order)
 
   if (options.metadata) {
@@ -1445,6 +1632,10 @@ async function createOrderRecord(body, options = {}) {
   }
 
   orders.set(orderId, order)
+  orderAccessTokens.set(
+    orderId,
+    createHash('sha256').update(trackingToken).digest('hex'),
+  )
   paymentReferences.set(order.payment.reference, order)
 
   return order
@@ -1457,14 +1648,36 @@ function getPaymentMethod(id) {
 function processPaymentEvent(event) {
   if (
     !event ||
+    typeof event.eventId !== 'string' ||
+    event.eventId.length < 1 ||
+    event.eventId.length > 200 ||
     typeof event.reference !== 'string' ||
+    typeof event.providerTransactionId !== 'string' ||
     !Number.isInteger(event.amountKobo) ||
-    event.amountKobo < 0
+    event.amountKobo < 0 ||
+    !['paid', 'failed'].includes(event.status)
   ) {
     throw new ValidationError('Payment event is invalid.')
   }
+  const eventHash = createHash('sha256')
+    .update(
+      JSON.stringify({
+        reference: event.reference,
+        providerTransactionId: event.providerTransactionId,
+        amountKobo: event.amountKobo,
+        currency: event.currency,
+        status: event.status,
+      }),
+    )
+    .digest('hex')
   if (paymentEvents.has(event.eventId)) {
-    return orders.get(paymentEvents.get(event.eventId))
+    const previous = paymentEvents.get(event.eventId)
+    if (previous.eventHash !== eventHash) {
+      throw new ValidationError(
+        'A payment event identifier was reused with different payment details.',
+      )
+    }
+    return orders.get(previous.orderId)
   }
   const order = paymentReferences.get(event.reference)
   if (!order) {
@@ -1489,7 +1702,7 @@ function processPaymentEvent(event) {
       setOrderStatus(order, 'payment_failed', 'Provider payment failed')
     }
   }
-  paymentEvents.set(event.eventId, order.orderId)
+  paymentEvents.set(event.eventId, { orderId: order.orderId, eventHash })
   return order
 }
 
@@ -1578,6 +1791,16 @@ function requireAnyPermission(...permissions) {
 
 function requireAdmin(request, response, next) {
   return requirePermission('admin')(request, response, next)
+}
+
+function recordAdminAudit(request, action, resourceId = '') {
+  adminManager.recordAuditEvent({
+    actor: request.adminAccess.isOwner
+      ? 'owner'
+      : request.adminAccess.staffId,
+    action,
+    resourceId,
+  })
 }
 
 function applyPublishedSite(content) {
@@ -1825,6 +2048,10 @@ app.get('/api/admin/session', (request, response) => {
   })
 })
 
+app.get('/api/admin/audit', requirePermission('settings'), (_request, response) => {
+  response.json({ events: adminManager.auditEvents() })
+})
+
 app.get('/api/site', (_request, response) => {
   const content = adminManager.getSite()
   const now = Date.now()
@@ -1859,6 +2086,7 @@ app.put('/api/admin/site', requireAdmin, (request, response) => {
   try {
     const content = adminManager.updateSite(request.body)
     applyPublishedSite(content)
+    recordAdminAudit(request, 'site.updated')
     response.json(content)
   } catch (error) {
     response.status(400).json({
@@ -1917,6 +2145,11 @@ app.patch(
       }
       const content = adminManager.updateSite({ site, menuItems, moments })
       applyPublishedSite(content)
+      recordAdminAudit(
+        request,
+        `site.${request.params.section}.updated`,
+        request.params.section,
+      )
       response.json(content)
     } catch (error) {
       response.status(400).json({
@@ -1987,6 +2220,11 @@ app.patch(
         'Kitchen preparation update',
         actor,
       )
+      recordAdminAudit(
+        request,
+        'order.kitchen_status.updated',
+        order.orderId,
+      )
       response.json(kitchenOrder(order))
     } catch (error) {
       const status = error instanceof ValidationError ? 400 : 409
@@ -2038,9 +2276,12 @@ app.patch(
   requirePermission('feedback'),
   (request, response) => {
     try {
-      response.json({
-        feedback: adminManager.updateFeedback(request.params.id, request.body),
-      })
+      const feedback = adminManager.updateFeedback(
+        request.params.id,
+        request.body,
+      )
+      recordAdminAudit(request, 'feedback.status.updated', feedback.id)
+      response.json({ feedback })
     } catch (error) {
       response.status(400).json({
         error: error instanceof Error ? error.message : 'Feedback status is invalid.',
@@ -2060,6 +2301,7 @@ app.post(
     try {
       const ingredient = adminManager.saveIngredient(request.body)
       applyPublishedSite(adminManager.getSite())
+      recordAdminAudit(request, 'inventory.ingredient.created', ingredient.id)
       response.status(201).json({ ingredient })
     } catch (error) {
       response.status(400).json({
@@ -2079,6 +2321,7 @@ app.patch(
         id: request.params.id,
       })
       applyPublishedSite(adminManager.getSite())
+      recordAdminAudit(request, 'inventory.ingredient.updated', ingredient.id)
       response.json({ ingredient })
     } catch (error) {
       response.status(400).json({
@@ -2099,6 +2342,7 @@ app.post(
         request.adminAccess.staffId ?? 'admin',
       )
       applyPublishedSite(adminManager.getSite())
+      recordAdminAudit(request, 'inventory.stock.adjusted', ingredient.id)
       response.status(201).json({ ingredient })
     } catch (error) {
       response.status(400).json({
@@ -2117,8 +2361,10 @@ app.post(
   requirePermission('promotions'),
   (request, response) => {
     try {
+      const promotion = adminManager.savePromotion(request.body)
+      recordAdminAudit(request, 'promotion.created', promotion.id)
       response.status(201).json({
-        promotion: adminManager.savePromotion(request.body),
+        promotion,
       })
     } catch (error) {
       response.status(400).json({
@@ -2133,11 +2379,13 @@ app.patch(
   requirePermission('promotions'),
   (request, response) => {
     try {
+      const promotion = adminManager.savePromotion({
+        ...request.body,
+        id: request.params.id,
+      })
+      recordAdminAudit(request, 'promotion.updated', promotion.id)
       response.json({
-        promotion: adminManager.savePromotion({
-          ...request.body,
-          id: request.params.id,
-        }),
+        promotion,
       })
     } catch (error) {
       response.status(400).json({
@@ -2156,7 +2404,9 @@ app.get('/api/admin/staff', requireAdmin, (_request, response) => {
 
 app.post('/api/admin/staff', requireAdmin, (request, response) => {
   try {
-    response.status(201).json(adminManager.createStaff(request.body))
+    const result = adminManager.createStaff(request.body)
+    recordAdminAudit(request, 'staff.created', result.account.id)
+    response.status(201).json(result)
   } catch (error) {
     response.status(400).json({
       error: error instanceof Error ? error.message : 'Staff account is invalid.',
@@ -2166,7 +2416,9 @@ app.post('/api/admin/staff', requireAdmin, (request, response) => {
 
 app.patch('/api/admin/staff/:id/revoke', requireAdmin, (request, response) => {
   try {
-    response.json({ staff: adminManager.revokeStaff(request.params.id) })
+    const staff = adminManager.revokeStaff(request.params.id)
+    recordAdminAudit(request, 'staff.revoked', staff.id)
+    response.json({ staff })
   } catch (error) {
     response.status(404).json({
       error: error instanceof Error ? error.message : 'Staff account was not found.',
@@ -2240,6 +2492,7 @@ app.get('/api/qr/admin/codes', requirePermission('qr'), (_request, response) => 
 app.post('/api/qr/admin/codes', requirePermission('qr'), (request, response) => {
   try {
     const record = qrManager.create(request.body)
+    recordAdminAudit(request, 'qr.created', record.id)
     response.status(201).json({ code: record })
   } catch (error) {
     response.status(400).json({
@@ -2254,6 +2507,7 @@ app.post('/api/qr/admin/codes', requirePermission('qr'), (request, response) => 
 app.patch('/api/qr/admin/codes/:id', requirePermission('qr'), (request, response) => {
   try {
     const record = qrManager.update(request.params.id, request.body)
+    recordAdminAudit(request, 'qr.updated', record.id)
     response.json({ code: record })
   } catch (error) {
     response.status(400).json({
@@ -2328,13 +2582,25 @@ app.post('/api/checkout/quote', (request, response) => {
   }
 })
 
-app.post('/api/checkout/order', async (request, response) => {
+app.post('/api/checkout/order', checkoutRateLimit, async (request, response) => {
+  let idempotencyKey
+  let idempotencyEntry
   try {
+    if (
+      !request.body ||
+      typeof request.body !== 'object' ||
+      Array.isArray(request.body)
+    ) {
+      throw new ValidationError('Checkout details are invalid.')
+    }
+    idempotencyKey = request.get('idempotency-key')
+    if (!validIdempotencyKey(idempotencyKey)) {
+      throw new ValidationError('A valid idempotency key is required.')
+    }
     const requestHash = createHash('sha256')
       .update(JSON.stringify(request.body))
       .digest('hex')
-    const idempotencyKey = request.get('idempotency-key')
-    if (idempotencyKey && idempotentOrders.has(idempotencyKey)) {
+    if (idempotentOrders.has(idempotencyKey)) {
       const existing = idempotentOrders.get(idempotencyKey)
       if (existing.requestHash !== requestHash) {
         response.status(409).json({
@@ -2342,19 +2608,26 @@ app.post('/api/checkout/order', async (request, response) => {
         })
         return
       }
-      response.status(200).json({ order: existing.order })
+      const order = await existing.promise
+      response.status(200).json({
+        order,
+        trackingToken: order.trackingToken,
+      })
       return
     }
 
     const campaignCode = parseCookies(request.headers.cookie).haven_campaign
-    const order = await createOrderRecord(request.body, { campaignCode })
-    if (idempotencyKey) {
-      idempotentOrders.set(idempotencyKey, {
-        requestHash,
-        order,
+    idempotencyEntry = { requestHash, promise: null }
+    idempotencyEntry.promise = createOrderRecord(request.body, { campaignCode })
+      .catch((error) => {
+        if (idempotentOrders.get(idempotencyKey) === idempotencyEntry) {
+          idempotentOrders.delete(idempotencyKey)
+        }
+        throw error
       })
-    }
-    response.status(201).json({ order })
+    idempotentOrders.set(idempotencyKey, idempotencyEntry)
+    const order = await idempotencyEntry.promise
+    response.status(201).json({ order, trackingToken: order.trackingToken })
   } catch (error) {
     if (error instanceof ValidationError) {
       response
@@ -2369,8 +2642,10 @@ app.post('/api/checkout/order', async (request, response) => {
 
 app.get('/api/payments/status/:orderId', (request, response) => {
   const order = orders.get(request.params.orderId)
-  if (!order) {
-    response.status(404).json({ error: 'Order was not found.' })
+  if (!order || !hasOrderAccess(request, order)) {
+    response.status(404).json({
+      error: 'Order was not found or tracking access was denied.',
+    })
     return
   }
   response.json({
@@ -2382,12 +2657,14 @@ app.get('/api/payments/status/:orderId', (request, response) => {
 })
 
 app.get('/api/orders/:orderId', (request, response) => {
-    const order = orders.get(request.params.orderId)
-    if (!order) {
-      response.status(404).json({ error: 'Order was not found.' })
-      return
-    }
-    response.json(publicOrderStatus(order))
+  const order = orders.get(request.params.orderId)
+  if (!order || !hasOrderAccess(request, order)) {
+    response.status(404).json({
+      error: 'Order was not found or tracking access was denied.',
+    })
+    return
+  }
+  response.json(publicOrderStatus(order))
 })
 
 app.post(
@@ -2422,6 +2699,7 @@ app.post(
             : '',
           request.adminAccess.staffId ?? 'admin',
         )
+        recordAdminAudit(request, 'order.status.updated', order.orderId)
         response.json(publicOrderStatus(order))
       } catch (error) {
         if (error instanceof ValidationError) {
@@ -2504,12 +2782,16 @@ app.post(
 
 app.post('/api/payments/refund', requirePermission('payments'), async (request, response) => {
   try {
+    if (
+      !request.body ||
+      typeof request.body !== 'object' ||
+      Array.isArray(request.body)
+    ) {
+      throw new ValidationError('Refund details are invalid.')
+    }
     const order = orders.get(request.body.orderId)
     if (!order) {
       throw new ValidationError('Order was not found.')
-    }
-    if (order.paymentStatus !== 'paid') {
-      throw new ValidationError('Only a paid order can be refunded.')
     }
     const amountKobo =
       request.body.amountKobo === undefined
@@ -2523,44 +2805,80 @@ app.post('/api/payments/refund', requirePermission('payments'), async (request, 
       throw new ValidationError('Refund amount is invalid.')
     }
     const refundKey = request.get('idempotency-key')
-    if (refundKey && order.payment.refunds?.[refundKey]) {
-      response.json({ refund: order.payment.refunds[refundKey] })
+    if (!validIdempotencyKey(refundKey)) {
+      throw new ValidationError('A valid refund idempotency key is required.')
+    }
+    const reason =
+      typeof request.body.reason === 'string'
+        ? request.body.reason.trim()
+        : 'Customer refund'
+    if (reason.length > 500 || containsControlCharacters(reason, true)) {
+      throw new ValidationError('The refund reason is invalid.')
+    }
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify({ orderId: order.orderId, amountKobo, reason }))
+      .digest('hex')
+    const requestKey = `${order.orderId}:${refundKey}`
+    const existing = refundRequests.get(requestKey)
+    if (existing) {
+      if (existing.requestHash !== requestHash) {
+        response.status(409).json({
+          error: 'This idempotency key was used for a different refund.',
+        })
+        return
+      }
+      if (existing.status === 'completed') {
+        response.json({ refund: existing.refund })
+        return
+      }
+      response.status(409).json({
+        error: 'This refund request is already being processed or requires review.',
+      })
       return
     }
-    const result = await paymentProvider.refund({
-      providerTransactionId: order.payment.providerTransactionId,
-      amountKobo,
-      reason:
-        typeof request.body.reason === 'string'
-          ? request.body.reason
-          : 'Customer refund',
-    })
+    if (order.paymentStatus !== 'paid') {
+      throw new ValidationError('Only a paid order can be refunded.')
+    }
+    const requestRecord = { requestHash, status: 'pending', refund: null }
+    refundRequests.set(requestKey, requestRecord)
+    let result
+    try {
+      result = await paymentProvider.refund({
+        providerTransactionId: order.payment.providerTransactionId,
+        amountKobo,
+        reason,
+      })
+    } catch (error) {
+      requestRecord.status = 'failed'
+      throw error
+    }
     const refund = {
       providerRefundId: result.providerRefundId,
       amountKobo,
       status: result.status,
       requestedAt: new Date().toISOString(),
     }
-    order.payment.refunds ??= {}
-    if (refundKey) order.payment.refunds[refundKey] = refund
+    order.payment.refunds ??= Object.create(null)
+    order.payment.refunds[refundKey] = refund
     order.payment.refundStatus = result.status
     if (result.status === 'refunded') {
-      order.paymentStatus =
-        amountKobo === order.quote.totalKobo
-          ? 'refunded'
-          : 'partially_refunded'
+      const finalStatus =
+        amountKobo === order.quote.totalKobo ? 'refunded' : 'partially_refunded'
+      setOrderStatus(order, 'refund_pending', 'Refund requested', 'admin')
       setOrderStatus(
         order,
-        amountKobo === order.quote.totalKobo
-          ? 'refunded'
-          : 'partially_refunded',
+        finalStatus,
         'Provider refund completed',
         'admin',
       )
+      order.paymentStatus = finalStatus
     } else {
       setOrderStatus(order, 'refund_pending', 'Refund requested', 'admin')
       order.paymentStatus = 'refund_pending'
     }
+    requestRecord.status = 'completed'
+    requestRecord.refund = refund
+    recordAdminAudit(request, 'payment.refund.requested', order.orderId)
     response.status(201).json({ refund })
   } catch (error) {
     if (error instanceof ValidationError) {

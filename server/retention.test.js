@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRetentionManager } from './retention.js'
@@ -91,4 +91,37 @@ test('rewards consent persists without creating an offer or balance', (t) => {
   const profile = restored.getProfile('profile-12345')
   assert.equal(profile.rewardsConsent, true)
   assert.deepEqual(profile.rewards, [])
+})
+
+test('withdrawing recommendation consent removes optional preference data', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'haven-consent-withdrawal-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const filePath = join(directory, 'profiles.json')
+  const manager = createRetentionManager(catalog, { filePath })
+  const preferences = {
+    profileId: 'profile-12345',
+    recommendationConsent: true,
+    rewardsConsent: false,
+    favoriteMealIds: [1],
+    dietaryPreferences: ['Vegetarian'],
+    allergens: ['Gluten'],
+    favoriteCombinations: ['meal-1+meal-2'],
+  }
+  manager.saveConsent(preferences)
+  manager.saveConsent({
+    ...preferences,
+    recommendationConsent: false,
+  })
+
+  const persisted = readFileSync(filePath, 'utf8')
+  const restored = createRetentionManager(catalog, { filePath })
+
+  assert.equal(persisted.includes('Vegetarian'), false)
+  assert.equal(persisted.includes('Gluten'), false)
+  assert.equal(persisted.includes('meal-1+meal-2'), false)
+  assert.deepEqual(restored.recommendations('profile-12345'), {
+    consentRequired: true,
+    meals: [],
+    offers: [],
+  })
 })

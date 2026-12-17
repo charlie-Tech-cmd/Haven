@@ -65,15 +65,22 @@ export function createRetentionManager(catalog, { filePath } = {}) {
 
     profile.recommendationConsent = normalizeConsent(recommendationConsent)
     profile.rewardsConsent = normalizeConsent(rewardsConsent)
-    profile.favoriteMealIds = Array.isArray(favoriteMealIds)
+    profile.favoriteMealIds =
+      profile.recommendationConsent && Array.isArray(favoriteMealIds)
       ? favoriteMealIds
           .filter((id) => Number.isInteger(id))
           .filter((id) => catalog.some((item) => item.id === id))
           .slice(0, 20)
       : []
-    profile.dietaryPreferences = normalizeStringList(dietaryPreferences)
-    profile.allergens = normalizeStringList(allergens)
-    profile.favoriteCombinations = normalizeStringList(favoriteCombinations)
+    profile.dietaryPreferences = profile.recommendationConsent
+      ? normalizeStringList(dietaryPreferences)
+      : []
+    profile.allergens = profile.recommendationConsent
+      ? normalizeStringList(allergens)
+      : []
+    profile.favoriteCombinations = profile.recommendationConsent
+      ? normalizeStringList(favoriteCombinations)
+      : []
 
     if (profile.rewardsConsent && !profile.joinedAt) {
       profile.joinedAt = new Date().toISOString()
